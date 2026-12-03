@@ -59,7 +59,7 @@ test("feedback and security reports reach private confirmation pages only after 
   await page.route("**/api/feedback", (route) => route.fulfill({
     status: 200,
     contentType: "application/json",
-    body: JSON.stringify({ status: "submitted", reference }),
+    body: JSON.stringify({ status: "persisted", delivery: "accepted", reference }),
   }));
   await page.goto("/feedback");
   await page.getByLabel(/What is this about/).selectOption("suggestion");
@@ -73,7 +73,7 @@ test("feedback and security reports reach private confirmation pages only after 
   await page.route("**/api/security-report", (route) => route.fulfill({
     status: 200,
     contentType: "application/json",
-    body: JSON.stringify({ status: "submitted", reference }),
+    body: JSON.stringify({ status: "persisted", delivery: "accepted", reference }),
   }));
   await page.goto("/security/report");
   await page.getByLabel(/Subject/).fill("A private security report");

@@ -3,9 +3,17 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 const checkFeedbackRateLimit = vi.hoisted(() => vi.fn());
 const getFeedbackMailConfig = vi.hoisted(() => vi.fn());
 const sendFeedbackEmail = vi.hoisted(() => vi.fn());
+const getDatabaseConfig = vi.hoisted(() => vi.fn());
+const persistSubmission = vi.hoisted(() => vi.fn());
+const updateSubmissionNotification = vi.hoisted(() => vi.fn());
 
 vi.mock("@/lib/feedback/rate-limit", () => ({ checkFeedbackRateLimit }));
 vi.mock("@/lib/feedback/mail", () => ({ getFeedbackMailConfig, sendFeedbackEmail }));
+vi.mock("@/lib/database", () => ({
+  getDatabaseConfig,
+  persistSubmission,
+  updateSubmissionNotification,
+}));
 
 import { POST } from "@/app/api/security-report/route";
 
@@ -29,6 +37,13 @@ afterEach(() => {
 
 beforeEach(() => {
   vi.stubEnv("NEXT_PUBLIC_SITE_URL", "http://localhost:3000");
+  getDatabaseConfig.mockReturnValue({ state: "configured", url: "postgresql://test:test@localhost/test" });
+  persistSubmission.mockImplementation(async (
+    _channel: string,
+    _submission: unknown,
+    reference: string,
+  ) => ({ id: "00000000-0000-0000-0000-000000000001", reference, created: true }));
+  updateSubmissionNotification.mockResolvedValue(undefined);
 });
 
 describe("POST /api/security-report", () => {
@@ -65,7 +80,8 @@ describe("POST /api/security-report", () => {
       expect.stringMatching(/^CVR-[0-9A-F]{32}$/),
     );
     expect(await response.json()).toMatchObject({
-      status: "submitted",
+      status: "persisted",
+      delivery: "accepted",
       reference: expect.stringMatching(/^CVR-[0-9A-F]{32}$/),
     });
   });

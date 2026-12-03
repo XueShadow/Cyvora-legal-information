@@ -40,12 +40,10 @@ npm run validate:release
 - `GITHUB_API_TOKEN` is optional and server-only. GitHub API errors, rate
   limits, invalid responses, and missing stable APKs remain unavailable states.
 - The feedback endpoint requires SMTP and Upstash Redis configuration. It
-  stores no public feedback list, accepts no attachments, routes security
-  reports through a separate endpoint/mailbox, and returns a reference only
-  after the configured mail server accepts the message. Mailbox receipt is not
-  status tracking: the website has no feedback database, admin dashboard,
-  status transitions, or administrative audit log. See `DEPLOYMENT.md` for
-  the secure mailbox-operating requirements.
+  persists submissions in PostgreSQL/Neon before acknowledging success, accepts
+  no attachments, routes security reports through a separate endpoint/table/
+  mailbox, and exposes only a public reference. SMTP receipt is not inbox
+  delivery or review status. See `DEPLOYMENT.md` and `docs/FEEDBACK_WORKFLOW.md`.
 - The private security-report workflow creates no public issue and makes no
   response-time promise. Configure a restricted security mailbox before
   inviting sensitive reports.

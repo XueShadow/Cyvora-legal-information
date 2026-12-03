@@ -34,6 +34,9 @@ Keep server-only credentials in the host's secret manager. Never use a
    `FEEDBACK_TO_EMAIL`) and a distinct `SECURITY_REPORT_TO_EMAIL`. The SMTP
    recipient must explicitly accept the message before the site shows a
    reference; this is not proof of final inbox delivery.
+4. Configure `DATABASE_URL` and `DATABASE_SSL=true` for Neon/PostgreSQL.
+   Review and run `migrations/202612040001_public_submissions.sql` only after
+   operator approval. Verify database health at `/api/health`.
 5. Restrict the security mailbox to authorized reviewers, enforce MFA and
    least privilege through the mail provider, verify monitoring and retention,
    and confirm the mailbox is not a shared/public distribution list. The
@@ -57,12 +60,12 @@ Keep server-only credentials in the host's secret manager. Never use a
 
 ## Feedback and security-report limits
 
-- Feedback is emailed only; this project has no persistent submission store,
-  admin-only dashboard, ticket lookup, status tracking, or audit trail for
-  administrative changes. No website database migration is included because
-  this repository has no established database/admin identity integration.
+- Feedback is persisted in PostgreSQL/Neon and may also be acknowledged by
+  SMTP. This project has no admin-only dashboard, ticket lookup, or
+  administrative status/audit workflow. Apply the public-submissions migration
+  only after reviewing the database and establishing operator access.
 - The requested statuses (`NEW`, `UNDER_REVIEW`, `IN_PROGRESS`, `RESOLVED`,
-  `CLOSED`) are not persisted or tracked by this email-only workflow.
+  `CLOSED`) are not implemented in this public-only persistence workflow.
 - Do not add a custom admin password/login to compensate. If a durable
   workflow is later required, first select an established identity provider
   and database, define role separation/RLS, private security-report storage,
@@ -101,6 +104,8 @@ Keep server-only credentials in the host's secret manager. Never use a
 | `NEXT_PUBLIC_SECURITY_EMAIL` | Public | Optional public security contact; do not enable until monitored |
 | `GITHUB_REPOSITORY` | Server | Repository queried for release metadata; defaults to `XueShadow/Cyvora` |
 | `GITHUB_API_TOKEN` | Server secret | Optional read-only GitHub token for release API limits |
+| `DATABASE_URL` | Server secret | Neon/PostgreSQL submission persistence |
+| `DATABASE_SSL` | Server config | Set `true` for verified PostgreSQL TLS |
 | `SMTP_*`, `FEEDBACK_*`, `SECURITY_REPORT_TO_EMAIL` | Server secrets/config | Validated feedback email delivery and separate security routing |
 | `UPSTASH_REDIS_REST_URL`, `UPSTASH_REDIS_REST_TOKEN` | Server secrets | Durable rate limiting; required before accepting submissions |
 

@@ -2,9 +2,14 @@ import { randomUUID } from "node:crypto";
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { getFeedbackMailConfig, sendFeedbackEmail } from "@/lib/feedback/mail";
-import { checkFeedbackRateLimit, type FeedbackChannel } from "@/lib/feedback/rate-limit";
+import { checkFeedbackRateLimit } from "@/lib/feedback/rate-limit";
 import type { FeedbackSubmission } from "@/lib/feedback/schema";
 import { getSiteOrigin } from "@/lib/site-config";
+import {
+  getDatabaseConfig,
+  persistSubmission,
+  updateSubmissionNotification,
+} from "@/lib/database";
 
 const MAX_BODY_BYTES = 16_000;
 
@@ -59,20 +64,9 @@ async function readBoundedBody(request: Request): Promise<string> {
 
 export async function processFeedbackSubmission(
   request: Request,
-  channel: FeedbackChannel,
+  channel: "feedback" | "security",
   schema: z.ZodType<FeedbackSubmission>,
 ): Promise<Response> {
-  const mailConfig = getFeedbackMailConfig(channel);
-  if (mailConfig.state !== "configured") {
-    if (mailConfig.state === "invalid") {
-      console.error(`Cyvora ${channel} email configuration is invalid.`);
-    }
-    return jsonResponse(
-      { error: "This reporting channel is not configured yet. Please try again later." },
-      503,
-    );
-  }
-
   const contentLength = request.headers.get("content-length");
   if (contentLength) {
     if (!/^\d+$/.test(contentLength)) {
@@ -140,19 +134,82 @@ export async function processFeedbackSubmission(
     return jsonResponse({ error: "Check the required fields and try again." }, 400);
   }
 
-  const reference = `CVR-${randomUUID().replaceAll("-", "").toUpperCase()}`;
+  const databaseConfig = getDatabaseConfig();
+  if (databaseConfig.state !== "configured") {
+    if (databaseConfig.state === "invalid") {
+      console.error(`Cyvora ${channel} database configuration is invalid.`);
+    }
+    return jsonResponse(
+      { error: "Submission storage is temporarily unavailable. Please try again later." },
+      503,
+    );
+  }
+
+  const fallbackReference = `CVR-${randomUUID().replaceAll("-", "").toUpperCase()}`;
+  let persisted;
   try {
-    await sendFeedbackEmail(parsed.data, mailConfig.config, reference);
+    persisted = await persistSubmission(
+      channel,
+      parsed.data,
+      fallbackReference,
+      request.headers.get("idempotency-key"),
+    );
+  } catch (error) {
+    console.error(
+      `Cyvora ${channel} database persistence failed.`,
+      error instanceof Error ? error.name : "UnknownError",
+    );
+    return jsonResponse(
+      { error: "Submission storage failed. Please retry; no submission was confirmed." },
+      503,
+    );
+  }
+
+  if (!persisted.created) {
+    return jsonResponse({
+      status: "persisted",
+      delivery: "duplicate",
+      reference: persisted.reference,
+    }, 200);
+  }
+
+  const mailConfig = getFeedbackMailConfig(channel);
+  if (mailConfig.state !== "configured") {
+    await updateSubmissionNotification(
+      persisted.reference,
+      "skipped",
+      mailConfig.state === "invalid" ? "SMTP_INVALID" : "SMTP_NOT_CONFIGURED",
+    ).catch(() => undefined);
+    return jsonResponse({
+      status: "persisted",
+      delivery: "not_configured",
+      reference: persisted.reference,
+    }, 202);
+  }
+
+  try {
+    await sendFeedbackEmail(parsed.data, mailConfig.config, persisted.reference);
+    await updateSubmissionNotification(persisted.reference, "accepted").catch(() => undefined);
   } catch (error) {
     console.error(
       `Cyvora ${channel} email delivery failed.`,
       error instanceof Error ? error.name : "UnknownError",
     );
-    return jsonResponse(
-      { error: "Delivery could not be confirmed. You can retry; the recipient may receive a duplicate if the mail server accepted the earlier attempt." },
-      502,
-    );
+    await updateSubmissionNotification(
+      persisted.reference,
+      "failed",
+      error instanceof Error ? error.name : "SMTP_ERROR",
+    ).catch(() => undefined);
+    return jsonResponse({
+      status: "persisted",
+      delivery: "failed",
+      reference: persisted.reference,
+    }, 202);
   }
 
-  return jsonResponse({ status: "submitted", reference }, 200);
+  return jsonResponse({
+    status: "persisted",
+    delivery: "accepted",
+    reference: persisted.reference,
+  }, 200);
 }

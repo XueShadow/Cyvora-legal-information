@@ -1,41 +1,59 @@
-import { readdir, readFile } from "node:fs/promises";
+import { readFile } from "node:fs/promises";
+import { spawnSync } from "node:child_process";
 import path from "node:path";
 
 const root = process.cwd();
-const ignoredDirectories = new Set([".git", ".next", "node_modules", "test-results", "playwright-report"]);
-const textExtensions = new Set([".ts", ".tsx", ".js", ".mjs", ".cjs", ".json", ".md", ".mdx", ".yml", ".yaml", ".env", ".example", ".mjs"]);
-const patterns = [
-  [/-----BEGIN (?:RSA |EC |OPENSSH )?PRIVATE KEY-----/, "private key"],
-  [/(?:SUPABASE|GITHUB|SMTP|UPSTASH)[A-Z0-9_]*(?:KEY|TOKEN|PASSWORD)\s*=\s*[A-Za-z0-9+/=_-]{20,}/i, "likely credential assignment"],
-  [/service_role["'=:\s]+eyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+/i, "Supabase service-role JWT"],
-];
-
-async function scan(directory) {
-  const findings = [];
-  for (const entry of await readdir(directory, { withFileTypes: true })) {
-    if (entry.isDirectory()) {
-      if (!ignoredDirectories.has(entry.name)) {
-        findings.push(...await scan(path.join(directory, entry.name)));
-      }
-      continue;
-    }
-    if (entry.name === ".env.example" || entry.name === ".env.local") continue;
-    if (!textExtensions.has(path.extname(entry.name).toLowerCase()) && !entry.name.startsWith(".env")) continue;
-    const absolute = path.join(directory, entry.name);
-    const content = await readFile(absolute, "utf8");
-    for (const [pattern, label] of patterns) {
-      if (pattern.test(content)) {
-        findings.push(`${path.relative(root, absolute)}: ${label}`);
-      }
-    }
-  }
-  return findings;
+const git = spawnSync("git", ["ls-files", "-z"], { cwd: root, encoding: "utf8" });
+if (git.status !== 0) {
+  console.error("Secret scan could not enumerate Git-tracked files.");
+  process.exit(1);
 }
 
-const findings = await scan(root);
+let allowlist = [];
+try {
+  const raw = await readFile(path.join(root, ".secret-scan-allowlist.json"), "utf8");
+  const parsed = JSON.parse(raw);
+  if (Array.isArray(parsed)) allowlist = parsed.filter((item) => typeof item === "string");
+} catch (error) {
+  if (error?.code !== "ENOENT") {
+    console.error("Secret scan allowlist is invalid.");
+    process.exit(1);
+  }
+}
+
+const textExtensions = new Set([
+  ".ts", ".tsx", ".js", ".mjs", ".cjs", ".json", ".md", ".mdx",
+  ".yml", ".yaml", ".toml", ".xml", ".properties", ".env", ".example",
+]);
+const patterns = [
+  [/-----BEGIN (?:RSA |EC |OPENSSH )?PRIVATE KEY-----/, "private key"],
+  [/(?:postgres(?:ql)?):\/\/[^:\s/@]+:[^@\s]+@[^\s]+/i, "database URL with embedded credentials"],
+  [/gh[pousr]_[A-Za-z0-9]{20,}/, "GitHub credential"],
+  [/Bearer\s+[A-Za-z0-9._-]{32,}/i, "Bearer token"],
+  [/(?:SMTP_PASSWORD|GITHUB_API_TOKEN|UPSTASH_REDIS_REST_TOKEN)\s*=\s*[A-Za-z0-9+/=_-]{20,}/i, "credential assignment"],
+];
+
+const findings = [];
+for (const file of git.stdout.split("\0").filter(Boolean)) {
+  if (allowlist.includes(file)) continue;
+  const extension = path.extname(file).toLowerCase();
+  if (!textExtensions.has(extension) && !path.basename(file).startsWith(".env")) continue;
+  let content;
+  try {
+    content = await readFile(path.join(root, file), "utf8");
+  } catch {
+    continue;
+  }
+  for (const [pattern, label] of patterns) {
+    if (pattern.test(content)) {
+      findings.push(`${file}: ${label}`);
+    }
+  }
+}
+
 if (findings.length > 0) {
   console.error("Potential secrets detected:");
   for (const finding of findings) console.error(`- ${finding}`);
   process.exit(1);
 }
-console.log("Secret scan found no known private-key or credential patterns.");
+console.log("Secret scan found no credible credentials in Git-tracked text files.");

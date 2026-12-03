@@ -5,7 +5,7 @@ import { Redis } from "@upstash/redis";
 import { z } from "zod";
 
 type RateLimitResult = "allowed" | "limited" | "unavailable";
-export type FeedbackChannel = "feedback" | "security";
+export type FeedbackChannel = "feedback" | "security" | "csp";
 
 const redisConfigSchema = z.object({
   url: z.string().refine((value) => {
@@ -35,9 +35,14 @@ export function resolveClientAddress(request: Request): string | null {
 
   const forwarded = request.headers.get("x-forwarded-for");
   const candidates = forwarded?.split(",").map((part) => part.trim()).filter(Boolean) ?? [];
-  const candidate = candidates.length
-    ? candidates[candidates.length - hops]
-    : request.headers.get("x-real-ip")?.trim();
+  if (candidates.length > 0) {
+    if (candidates.length <= hops) return null;
+    if (!candidates.every((item) => isIP(item))) return null;
+    const candidate = candidates[candidates.length - hops - 1];
+    return candidate && isIP(candidate) ? candidate : null;
+  }
+
+  const candidate = request.headers.get("x-real-ip")?.trim();
   if (!candidate || !isIP(candidate)) return null;
   return candidate;
 }

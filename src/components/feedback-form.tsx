@@ -20,11 +20,14 @@ const categories = [
   ["other", "Other"],
 ] as const;
 
+let submissionCounter = 0;
+
 type FormResult = { kind: "success" | "error"; message: string };
 
 function FeedbackSubmissionForm({ channel }: { channel: FeedbackChannel }) {
   const router = useRouter();
   const [result, setResult] = useState<FormResult | null>(null);
+  const [idempotencyKey, setIdempotencyKey] = useState("");
   const schema = channel === "feedback" ? feedbackSchema : securityReportSchema;
   const {
     formState: { errors, isSubmitting },
@@ -46,12 +49,21 @@ function FeedbackSubmissionForm({ channel }: { channel: FeedbackChannel }) {
 
   async function submitFeedback(values: FeedbackSubmission) {
     setResult(null);
+    const requestIdempotencyKey =
+      idempotencyKey ||
+      (typeof crypto !== "undefined" && typeof crypto.randomUUID === "function"
+        ? crypto.randomUUID().replaceAll("-", "")
+        : `submission-${channel}-${++submissionCounter}`);
+    if (!idempotencyKey) setIdempotencyKey(requestIdempotencyKey);
     try {
       const response = await fetch(
         channel === "security" ? "/api/security-report" : "/api/feedback",
         {
           method: "POST",
-          headers: { "Content-Type": "application/json" },
+          headers: {
+            "Content-Type": "application/json",
+            "Idempotency-Key": requestIdempotencyKey,
+          },
           body: JSON.stringify(values),
         },
       );
@@ -67,7 +79,7 @@ function FeedbackSubmissionForm({ channel }: { channel: FeedbackChannel }) {
         typeof payload !== "object" ||
         payload === null ||
         !("status" in payload) ||
-        payload.status !== "submitted" ||
+        payload.status !== "persisted" ||
         !reference
       ) {
         const message = typeof payload === "object" && payload !== null && "error" in payload &&
@@ -83,6 +95,10 @@ function FeedbackSubmissionForm({ channel }: { channel: FeedbackChannel }) {
         : "/feedback/confirmation";
       try {
         sessionStorage.setItem(`cyvora:${channel}:reference`, reference);
+        const delivery = "delivery" in payload && typeof payload.delivery === "string"
+          ? payload.delivery
+          : "unknown";
+        sessionStorage.setItem(`cyvora:${channel}:delivery`, delivery);
       } catch {
         setResult({
           kind: "success",

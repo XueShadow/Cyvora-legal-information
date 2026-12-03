@@ -106,7 +106,9 @@ export async function sendFeedbackEmail(
     to: config.to,
     replyTo: submission.replyEmail || undefined,
     subject: `[Cyvora ${config.channel} ${reference}] ${submission.subject}`,
-    text: `Reference: ${reference}\n\n${formatEmailBody(submission)}`,
+    text: config.channel === "security"
+      ? `Reference: ${reference}\n\nA private security report is stored. Review the restricted database record; do not place report details in public channels.`
+      : `Reference: ${reference}\n\n${formatEmailBody(submission)}`,
   });
   const accepted = result.accepted ?? [];
   const rejected = result.rejected ?? [];

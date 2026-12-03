@@ -38,12 +38,12 @@ describe("feedback rate-limit configuration", () => {
     const request = new Request("https://cyvora.example/api/feedback", {
       headers: { "x-forwarded-for": "198.51.100.20, 203.0.113.10" },
     });
-    expect(resolveClientAddress(request)).toBe("203.0.113.10");
+    expect(resolveClientAddress(request)).toBe("198.51.100.20");
 
     const malformed = new Request("https://cyvora.example/api/feedback", {
-      headers: { "x-forwarded-for": "unknown, 203.0.113.10" },
+      headers: { "x-forwarded-for": "198.51.100.20, unknown" },
     });
-    expect(resolveClientAddress(malformed)).toBe("203.0.113.10");
+    expect(resolveClientAddress(malformed)).toBeNull();
 
     vi.stubEnv("TRUSTED_PROXY_HOPS", "0");
     expect(resolveClientAddress(request)).toBeNull();

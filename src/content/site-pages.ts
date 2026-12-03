@@ -445,7 +445,7 @@ export const sitePages: Record<string, SitePage> = {
       {
         heading: "Contact and feedback",
         body: [
-          "The privacy contact supplied for policy requests is jimonsales71@gmail.com. It has not been confirmed as a general support mailbox. The secure feedback delivery service is not configured in this environment.",
+          "No public privacy contact is configured. The operator must set a monitored privacy email and confirm the channel before publishing contact information.",
         ],
         links: [
           { label: "Contact information", href: "/contact" },
@@ -460,12 +460,12 @@ export const sitePages: Record<string, SitePage> = {
     "Contact Cyvora",
     "Contact",
     "Verified Cyvora contact channels and current support availability.",
-    "Cyvora is an individual developer project. The only contact address supplied for public use is the proposed privacy-request address below; a separate support or security contact has not been confirmed.",
+    "Cyvora is an individual developer project. Public privacy, support, and security contact channels remain unavailable until the operator configures and confirms them.",
     [
       {
         heading: "Privacy requests",
         body: [
-          "Proposed privacy contact: jimonsales71@gmail.com. Confirm that this address is monitored for privacy requests before publishing this website.",
+          "Privacy contact: unavailable. Configure a monitored privacy email before publishing or advertising this channel.",
         ],
         links: [{ label: "Privacy Policy draft", href: "/legal/privacy-policy" }],
       },
@@ -896,7 +896,7 @@ export const sitePages: Record<string, SitePage> = {
       },
       {
         heading: "Contact",
-        body: ["The proposed privacy-request address is jimonsales71@gmail.com. A general support address has not been confirmed."],
+        body: ["No privacy-request address is currently published. Confirm the operator and monitored inbox before publication."],
         links: [{ label: "Contact information", href: "/contact" }],
       },
     ],
@@ -1156,7 +1156,7 @@ export const sitePages: Record<string, SitePage> = {
     "Feedback Privacy Notice",
     "Feedback Center",
     "Explain website feedback collection, email delivery, rate limiting, and attachment limits.",
-    "Website feedback is validated and sent to a configured private mailbox. The website has no feedback database, status dashboard, or public submission list.",
+    "Website feedback is validated and persisted in PostgreSQL/Neon when configured. It may also generate an SMTP acknowledgement. The website has no public submission list or public status lookup.",
     [
       {
         heading: "Information submitted",
@@ -1183,7 +1183,7 @@ export const sitePages: Record<string, SitePage> = {
       {
         heading: "Contact and deletion",
         body: [
-          "The proposed privacy contact is jimonsales71@gmail.com; confirm the responsible operator and that this address is monitored before publication. Requests to remove information from the recipient's mailbox must be handled through the authorized mailbox and its provider.",
+          "No public privacy contact is confirmed. Configure a monitored address and provider-approved mailbox process before publication. Requests to remove information from the recipient's mailbox must be handled by the authorized operator.",
         ],
         links: [{ label: "Privacy Policy draft", href: "/legal/privacy-policy" }],
       },

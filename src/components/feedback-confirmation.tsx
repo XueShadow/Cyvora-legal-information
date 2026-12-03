@@ -10,14 +10,16 @@ export function FeedbackConfirmation({ channel }: { channel: FeedbackChannel }) 
   const getSnapshot = useCallback(() => {
     try {
       const storedReference = sessionStorage.getItem(`cyvora:${channel}:reference`);
+      const storedDelivery = sessionStorage.getItem(`cyvora:${channel}:delivery`);
       return storedReference && /^CVR-[0-9A-F]{32}$/.test(storedReference)
-        ? storedReference
+        ? `${storedReference}|${storedDelivery || "unknown"}`
         : null;
     } catch {
       return null;
     }
   }, [channel]);
-  const reference = useSyncExternalStore(subscribe, getSnapshot, () => null);
+  const confirmation = useSyncExternalStore(subscribe, getSnapshot, () => null);
+  const [reference, delivery] = confirmation?.split("|") ?? [null, null];
 
   return (
     <main className="page-main" id="main-content">
@@ -27,12 +29,30 @@ export function FeedbackConfirmation({ channel }: { channel: FeedbackChannel }) 
             <>
               <CheckCircle2 aria-hidden="true" size={32} />
               <p className="eyebrow">{channel === "security" ? "SECURITY REPORT" : "FEEDBACK CENTER"}</p>
-              <h1>{channel === "security" ? "Your report was accepted for private email delivery." : "Your feedback was accepted for email delivery."}</h1>
-              <p>
-                The configured recipient mail server accepted this message. This
-                does not confirm final inbox delivery or indicate that it has
-                been reviewed.
-              </p>
+              <h1>{channel === "security" ? "Your security report was stored privately." : "Your feedback was stored successfully."}</h1>
+              {delivery === "accepted" ? (
+                <p>
+                  The configured recipient mail server accepted an acknowledgement.
+                  This does not confirm final inbox delivery or review.
+                </p>
+              ) : delivery === "failed" ? (
+                <p>
+                  The submission is stored, but email delivery could not be confirmed.
+                  It may be retried by an authorized notification process.
+                </p>
+              ) : delivery === "not_configured" ? (
+                <p>
+                  The submission is stored, but email acknowledgement is not configured.
+                  No email delivery has occurred.
+                </p>
+              ) : delivery === "duplicate" ? (
+                <p>
+                  This submission matched an earlier stored submission. No duplicate
+                  acknowledgement was sent.
+                </p>
+              ) : (
+                <p>The submission is stored. Email delivery status is unavailable.</p>
+              )}
               <p className="confirmation-reference">
                 Reference: <strong>{reference}</strong>
               </p>

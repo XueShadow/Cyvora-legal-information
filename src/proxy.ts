@@ -15,6 +15,7 @@ export function proxy(request: NextRequest) {
     "base-uri 'self'",
     "form-action 'self'",
     "frame-ancestors 'none'",
+    "report-uri /api/csp-report",
     "upgrade-insecure-requests",
   ].join("; ");
 

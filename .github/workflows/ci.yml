@@ -40,6 +40,9 @@ jobs:
       - name: Unit and route tests
         run: npm test
 
+      - name: Database migration validation
+        run: npm run validate:migrations
+
       - name: Dependency security audit
         run: npm run audit:dependencies
 

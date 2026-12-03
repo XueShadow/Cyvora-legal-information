@@ -3,9 +3,17 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 const checkFeedbackRateLimit = vi.hoisted(() => vi.fn());
 const getFeedbackMailConfig = vi.hoisted(() => vi.fn());
 const sendFeedbackEmail = vi.hoisted(() => vi.fn());
+const getDatabaseConfig = vi.hoisted(() => vi.fn());
+const persistSubmission = vi.hoisted(() => vi.fn());
+const updateSubmissionNotification = vi.hoisted(() => vi.fn());
 
 vi.mock("@/lib/feedback/rate-limit", () => ({ checkFeedbackRateLimit }));
 vi.mock("@/lib/feedback/mail", () => ({ getFeedbackMailConfig, sendFeedbackEmail }));
+vi.mock("@/lib/database", () => ({
+  getDatabaseConfig,
+  persistSubmission,
+  updateSubmissionNotification,
+}));
 
 import { POST } from "@/app/api/feedback/route";
 
@@ -43,6 +51,13 @@ afterEach(() => {
 
 beforeEach(() => {
   vi.stubEnv("NEXT_PUBLIC_SITE_URL", "http://localhost:3000");
+  getDatabaseConfig.mockReturnValue({ state: "configured", url: "postgresql://test:test@localhost/test" });
+  persistSubmission.mockImplementation(async (
+    _channel: string,
+    _submission: unknown,
+    reference: string,
+  ) => ({ id: "00000000-0000-0000-0000-000000000001", reference, created: true }));
+  updateSubmissionNotification.mockResolvedValue(undefined);
 });
 
 describe("POST /api/feedback", () => {
@@ -67,11 +82,33 @@ describe("POST /api/feedback", () => {
 
   it("fails closed when email delivery is not configured", async () => {
     getFeedbackMailConfig.mockReturnValue({ state: "missing" });
-    const response = await POST(requestWith("{}"));
+    checkFeedbackRateLimit.mockResolvedValue("allowed");
+    const response = await POST(requestWith(JSON.stringify({
+      category: "suggestion",
+      subject: "A useful improvement",
+      description: "This is persisted but email acknowledgement is not configured.",
+    })));
+
+    expect(response.status).toBe(202);
+    expect(sendFeedbackEmail).not.toHaveBeenCalled();
+    expect(await response.json()).toMatchObject({
+      status: "persisted",
+      delivery: "not_configured",
+    });
+  });
+
+  it("fails closed when persistent database configuration is missing", async () => {
+    getDatabaseConfig.mockReturnValue({ state: "missing" });
+    checkFeedbackRateLimit.mockResolvedValue("allowed");
+    const response = await POST(requestWith(JSON.stringify({
+      category: "suggestion",
+      subject: "A useful improvement",
+      description: "This submission must not be reported successful without storage.",
+    })));
 
     expect(response.status).toBe(503);
+    expect(persistSubmission).not.toHaveBeenCalled();
     expect(sendFeedbackEmail).not.toHaveBeenCalled();
-    expect(checkFeedbackRateLimit).not.toHaveBeenCalled();
   });
 
   it("rejects malformed or out-of-contract submissions", async () => {
@@ -111,7 +148,8 @@ describe("POST /api/feedback", () => {
       expect.stringMatching(/^CVR-[0-9A-F]{32}$/),
     );
     expect(await response.json()).toMatchObject({
-      status: "submitted",
+      status: "persisted",
+      delivery: "accepted",
       reference: expect.stringMatching(/^CVR-[0-9A-F]{32}$/),
     });
   });
@@ -162,8 +200,11 @@ describe("POST /api/feedback", () => {
       description: "I would like to suggest this improvement to the product.",
     })));
 
-    expect(response.status).toBe(502);
-    expect(await response.json()).toHaveProperty("error");
+    expect(response.status).toBe(202);
+    expect(await response.json()).toMatchObject({
+      status: "persisted",
+      delivery: "failed",
+    });
   });
 
   it("rejects oversized requests before reading the body", async () => {

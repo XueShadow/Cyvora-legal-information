@@ -77,10 +77,10 @@ metadata do not establish that it is suitable for public distribution.
 - Scan inputs may be sent to configured AI and URL-reputation providers.
   Deployed provider selection, region, retention terms, and live credentials
   were not inspected.
-- The standalone website now has separate email-only feedback and security
+- The standalone website now has separate PostgreSQL-persisted feedback and security
   report endpoints. It does not reuse scam-report or incident APIs. There is
-  still no website database, dashboard, status store, or admin identity
-  integration.
+  no website admin dashboard or admin identity integration; public persistence
+  requires operator database configuration and migration application.
 - Existing export and deletion requests create pending records; they do not
   themselves prove that an export was delivered or account data immediately
   deleted.
@@ -103,7 +103,8 @@ metadata do not establish that it is suitable for public distribution.
 
 The local debug APK is not a public release and is not used as a fallback.
 - The operator supplied “individual developer” and Philippines as draft
-  context and provided `jimonsales71@gmail.com` as a proposed privacy contact.
+  context and historically proposed an individual privacy contact, but no public
+  privacy, support, or security address is currently confirmed.
   Legal name/address, support contact, dedicated security contact, approved
   policy versions, and a public domain remain unconfirmed.
 - Local policy drafts were created before this site task. They are explicitly
@@ -128,16 +129,15 @@ The website implementation in `website/` includes:
 - A GitHub Releases reader that validates release and APK URLs, excludes
   drafts and prereleases from the stable card, and offers no download when the
   API is unavailable or no stable APK asset is verified.
-- Separate Zod-validated email-only feedback and security-report routes with
+- Separate Zod-validated persistent feedback and security-report routes with
   bounded streaming JSON bodies, same-origin checks, independent Upstash
   rate-limit buckets, a honeypot, strict category separation, and private
   SMTP destinations. A reference is returned only after the configured mail
   server accepts the recipient. No attachments or public issue/list exists.
-- There is no website database, established admin identity, or authorization
-  bridge to the adjacent Laravel/Supabase systems. No feedback migration,
-  admin dashboard, status transitions, or administrative audit log was added;
-  that path is documented as unavailable rather than replaced with a custom
-  admin login.
+- PostgreSQL persistence and a public-submissions migration are implemented
+  behind `DATABASE_URL`. There is no established admin identity or authorization
+  bridge to the adjacent Laravel/Supabase systems. No admin dashboard,
+  administrative status transitions, or administrative audit log was added.
 - Feedback/security confirmation pages use session storage rather than
   reference-bearing URLs. Retry errors warn that an uncertain SMTP outcome may
   result in duplicate email.
@@ -175,7 +175,7 @@ eligibility/guardian rules, policy effective dates, and approved policy
 versioning remain publication blockers. Signup must stay gated until approved
 HTTPS policy pages and their version identifiers are configured in Android.
 See [DEPLOYMENT.md](./DEPLOYMENT.md) for the remaining operator-controlled
-release gates and the email-only feedback limitations.
+release gates and the public database/notification limitations.
 
 The GitHub Actions workflow was added but has not yet been executed by GitHub.
 The equivalent local typecheck, lint, test, production build, and Playwright

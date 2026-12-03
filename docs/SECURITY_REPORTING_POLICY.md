@@ -42,6 +42,6 @@ must follow `docs/INCIDENT_RESPONSE.md`.
 
 ## Limitations
 
-The email-only workflow is not a ticketing system, does not guarantee exactly
+The persistence workflow is not a ticketing system, does not guarantee exactly
 once delivery, and provides no public status tracking. The form may produce a
 duplicate if an uncertain delivery attempt is retried.
