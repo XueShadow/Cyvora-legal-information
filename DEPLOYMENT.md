@@ -35,9 +35,10 @@ Keep server-only credentials in the host's secret manager. Never use a
    recipient must explicitly accept the message before the site shows a
    reference; this is not proof of final inbox delivery.
 4. Configure `DATABASE_URL` and `DATABASE_SSL=true` for Neon/PostgreSQL.
-   Review and run `supabase/migrations/20261203183328_public_website_submissions.sql` and
-   `supabase/migrations/202612040002_website_submission_privileges.sql` only after
-   operator approval. Verify database health at `/api/health`.
+   The Supabase migrations for public submissions and runtime privileges have
+   been applied. Create a separate login role that inherits
+   `cyvora_website_runtime`, put its connection string in server-only secret
+   storage, and verify database health at `/api/health`.
 5. Restrict the security mailbox to authorized reviewers, enforce MFA and
    least privilege through the mail provider, verify monitoring and retention,
    and confirm the mailbox is not a shared/public distribution list. The

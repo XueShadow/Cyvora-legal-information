@@ -2,6 +2,7 @@
 
 Current classification: **NOT READY**.
 
-Implementable code boundaries are present, but live database, SMTP, Redis,
-GitHub, proxy, HTTPS/HSTS, CSP enforcement, legal approval, and APK signing
-remain externally unverified. No deployment or production migration has occurred.
+The website database migrations and restricted role/functions are remotely
+applied and catalog-verified. Live database runtime credentials, SMTP, Redis,
+GitHub, proxy, HTTPS/HSTS, CSP enforcement, legal approval, APK signing,
+staging, and production deployment remain externally unverified.

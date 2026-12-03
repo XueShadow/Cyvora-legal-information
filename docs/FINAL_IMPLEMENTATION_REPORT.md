@@ -40,11 +40,19 @@ Migration `202612040001_public_website_submissions` is already in the remote
 ledger as version `20261203183328`. The three namespaced tables exist and RLS
 is enabled.
 
-Pending migration:
+Migration applied:
 `202612040002_website_submission_privileges.sql`.
 
-No data is changed by the pending migration. It creates a role/functions/grants
-and does not create administrator tables or authentication.
+Remote ledger now includes migration version `20261203185623`.
+
+The role `cyvora_website_runtime` is NOLOGIN, NOSUPERUSER,
+NOBYPASSRLS, and has no direct table privileges. Execute grants are limited
+to the four `cyvora_*` functions. `anon` and `authenticated` direct SELECT
+tests returned permission denied.
+
+Rollback-only synthetic calls verified feedback and security persistence
+functions and duplicate/idempotency behavior. Remaining synthetic row counts
+were zero after rollback.
 
 ## Verification
 
@@ -61,8 +69,8 @@ and does not create administrator tables or authentication.
 
 - Supabase CLI was not installed, so no CLI `db push --remote --dry-run` was
   possible.
-- The first migration has already been applied and verified through Supabase;
-  the pending privilege migration has not been applied.
+- Docker was unavailable, so no local PostgreSQL container suite was started.
+- The runtime login role credential is not provisioned by the migration.
 - Remote backup/recovery status is not independently verified.
 - `DATABASE_URL`, SMTP, Upstash, and notification-worker credentials remain
   operator configuration.
