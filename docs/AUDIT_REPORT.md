@@ -1,6 +1,7 @@
 # Public Website Audit Report
 
 Starting commit: `9fa0766c65ab056137191088503912385d7e5d08`
+Latest implementation commit: `60fcb51`
 Audit date: 2026-12-04
 
 ## Existing functionality
@@ -27,7 +28,7 @@ Audit date: 2026-12-04
 - Persistence-before-success submission behavior.
 - Idempotency-key handling and duplicate detection.
 - Operator notification retry script.
-- Bounded, validated CSP reporting endpoint.
+- CSP reporting directive disabled; no reports are claimed to be collected.
 - Correct trusted-proxy hop resolution for IPv4 and IPv6.
 - Removed proposed personal Gmail addresses from public content.
 - Git-tracked secret scanning and structured legal registry validation.
@@ -37,10 +38,12 @@ Audit date: 2026-12-04
   can be configured by source code alone.
 - No migration or remote database operation was performed.
 - No live production deployment or notification delivery was verified.
+- Remote Supabase migrations are applied and catalog-verified, including
+  terminal notification state and separate worker/runtime role shells.
 
 ## Verification evidence
 
-- 37 Vitest tests passed across 8 test files.
+- 49 Vitest tests passed across 10 test files.
 - 4 Playwright tests passed against the production server.
 - TypeScript, ESLint, production build, migration validation, dependency audit,
   secret scan, and legal publication gate passed.
