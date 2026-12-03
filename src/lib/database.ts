@@ -74,7 +74,9 @@ async function insertSubmission(
   idempotencyKey: string,
 ): Promise<PersistedSubmission> {
   const id = randomUUID();
-  const table = channel === "security" ? "security_reports" : "feedback_submissions";
+  const table = channel === "security"
+    ? "website_security_reports"
+    : "website_feedback_submissions";
   const category = submission.category;
   const replyEmail = submission.replyEmail || null;
   const appVersion = submission.appVersion || null;
@@ -96,7 +98,7 @@ async function insertSubmission(
   if (result.rowCount && result.rows[0]) {
     const inserted = result.rows[0] as { id: string; public_reference: string };
     await client.query(
-      `INSERT INTO submission_notifications
+      `INSERT INTO website_submission_notifications
         (id, channel, ${channel === "security" ? "security_report_id" : "feedback_submission_id"},
          public_reference, status, attempts)
        VALUES ($1,$2,$3,$4,'pending',0)`,
@@ -154,7 +156,7 @@ export async function updateSubmissionNotification(
   const database = getDatabasePool();
   if (!database) return;
   await database.query(
-    `UPDATE submission_notifications
+    `UPDATE website_submission_notifications
      SET status=$2, attempts=attempts+1,
          last_error_code=$3, updated_at=NOW()
      WHERE public_reference=$1`,

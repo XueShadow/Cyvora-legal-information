@@ -43,9 +43,9 @@ try {
            f.reply_email AS feedback_reply_email,
            s.subject AS security_subject, s.description AS security_description,
            s.reply_email AS security_reply_email
-    FROM submission_notifications n
-    LEFT JOIN feedback_submissions f ON f.id=n.feedback_submission_id
-    LEFT JOIN security_reports s ON s.id=n.security_report_id
+    FROM website_submission_notifications n
+    LEFT JOIN website_feedback_submissions f ON f.id=n.feedback_submission_id
+    LEFT JOIN website_security_reports s ON s.id=n.security_report_id
     WHERE n.status IN ('pending','failed')
       AND n.attempts < 5
       AND n.updated_at < NOW() - INTERVAL '15 minutes'
@@ -78,7 +78,7 @@ try {
       );
       if (!ok) throw new Error("Recipient not accepted");
       await pool.query(
-        `UPDATE submission_notifications
+        `UPDATE website_submission_notifications
          SET status='accepted', attempts=attempts+1, updated_at=NOW(), last_error_code=NULL
          WHERE id=$1`,
         [row.id],
@@ -86,7 +86,7 @@ try {
       accepted++;
     } catch (error) {
       await pool.query(
-        `UPDATE submission_notifications
+        `UPDATE website_submission_notifications
          SET status='failed', attempts=attempts+1, updated_at=NOW(),
              last_error_code=$2
          WHERE id=$1`,

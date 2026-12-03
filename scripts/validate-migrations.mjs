@@ -8,9 +8,9 @@ if (files.length === 0) {
 }
 
 const required = [
-  "CREATE TABLE IF NOT EXISTS feedback_submissions",
-  "CREATE TABLE IF NOT EXISTS security_reports",
-  "CREATE TABLE IF NOT EXISTS submission_notifications",
+  "CREATE TABLE IF NOT EXISTS website_feedback_submissions",
+  "CREATE TABLE IF NOT EXISTS website_security_reports",
+  "CREATE TABLE IF NOT EXISTS website_submission_notifications",
 ];
 
 const combined = (await Promise.all(files.map((file) => readFile(`${directory}/${file}`, "utf8")))).join("\n");
