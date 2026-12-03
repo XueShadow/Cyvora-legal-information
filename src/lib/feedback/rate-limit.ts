@@ -1,0 +1,52 @@
+import { createHmac } from "node:crypto";
+import { isIP } from "node:net";
+import { Ratelimit } from "@upstash/ratelimit";
+import { Redis } from "@upstash/redis";
+import { z } from "zod";
+
+type RateLimitResult = "allowed" | "limited" | "unavailable";
+
+const redisConfigSchema = z.object({
+  url: z.string().url(),
+  token: z.string().min(1),
+});
+
+export function isFeedbackRateLimitConfigured(): boolean {
+  return redisConfigSchema.safeParse({
+    url: process.env.UPSTASH_REDIS_REST_URL,
+    token: process.env.UPSTASH_REDIS_REST_TOKEN,
+  }).success;
+}
+
+function resolveClientAddress(request: Request): string | null {
+  const forwarded = request.headers.get("x-forwarded-for");
+  const candidates = forwarded?.split(",").map((part) => part.trim()).filter(Boolean) ?? [];
+  const candidate = candidates[candidates.length - 1] ?? request.headers.get("x-real-ip")?.trim();
+  if (!candidate || !isIP(candidate)) return null;
+  return candidate;
+}
+
+export async function checkFeedbackRateLimit(request: Request): Promise<RateLimitResult> {
+  const config = redisConfigSchema.safeParse({
+    url: process.env.UPSTASH_REDIS_REST_URL,
+    token: process.env.UPSTASH_REDIS_REST_TOKEN,
+  });
+  const address = resolveClientAddress(request);
+  if (!config.success || !address) return "unavailable";
+
+  const addressKey = createHmac("sha256", config.data.token).update(address).digest("hex");
+  const limiter = new Ratelimit({
+    redis: new Redis(config.data),
+    limiter: Ratelimit.slidingWindow(5, "1 h"),
+    prefix: "cyvora:website-feedback",
+    analytics: false,
+  });
+
+  try {
+    const result = await limiter.limit(addressKey);
+    return result.success ? "allowed" : "limited";
+  } catch (error) {
+    console.error("Cyvora feedback rate-limit service failed.", error instanceof Error ? error.name : "UnknownError");
+    return "unavailable";
+  }
+}
