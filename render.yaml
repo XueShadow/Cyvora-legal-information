@@ -1,9 +1,10 @@
 services:
   - type: web
     name: cyvora-public-website
-    runtime: docker
-    dockerfilePath: ./Dockerfile
-    dockerContext: .
+    runtime: node
+    buildCommand: npm ci && npm run build
+    startCommand: npm start
+    preDeployCommand: npm run check:deployment
     healthCheckPath: /api/health
     envVars:
       - key: NEXT_PUBLIC_SITE_URL
@@ -61,10 +62,9 @@ services:
 
   - type: cron
     name: cyvora-notification-worker
-    runtime: docker
-    dockerfilePath: ./Dockerfile
-    dockerContext: .
-    schedule: "*/15 * * * *"
+    runtime: node
+    buildCommand: npm ci
+    schedule: "*/5 * * * *"
     startCommand: node scripts/retry-notifications.mjs
     envVars:
       - key: DATABASE_WORKER_URL
