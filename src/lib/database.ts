@@ -103,6 +103,16 @@ export async function checkDatabaseHealth(): Promise<boolean> {
     );
     const row = result.rows[0];
     if (!row || Object.values(row).some((value) => value === null)) return false;
+    const privileges = await database.query(
+      `SELECT
+         has_function_privilege(current_user, 'public.cyvora_persist_feedback(uuid,character varying,character varying,character varying,character varying,character varying,character varying,character varying,character varying,character varying,smallint)', 'EXECUTE') AS can_persist_feedback,
+         has_function_privilege(current_user, 'public.cyvora_persist_security_report(uuid,character varying,character varying,character varying,character varying,character varying,character varying,character varying,character varying)', 'EXECUTE') AS can_persist_security,
+         has_function_privilege(current_user, 'public.cyvora_claim_notifications(integer)', 'EXECUTE') AS can_claim`
+    );
+    const appPrivileges = privileges.rows[0];
+    if (!appPrivileges?.can_persist_feedback ||
+        !appPrivileges?.can_persist_security ||
+        appPrivileges?.can_claim) return false;
     return true;
   } catch {
     return false;

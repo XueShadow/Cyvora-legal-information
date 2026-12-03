@@ -4,7 +4,7 @@
 
 - Repository: `XueShadow/Cyvora-legal-information`
 - Starting implementation commit: `14e3303`
-- Final implementation commit: `2a8e880`
+- Final implementation commit: rendered in Git after this deployment-remediation commit
 - Supabase target: `srpbpmbnfqkpaqijycqw`
 - Dashboard: https://supabase.com/dashboard/project/srpbpmbnfqkpaqijycqw
 
@@ -89,7 +89,7 @@ were zero after rollback.
 - 52 Vitest tests passed across 10 test files after the health/worker update.
 - Production build passed.
 - 4 Playwright tests passed against the production server.
-- Migration validation passed for three canonical files.
+- Migration validation passed for five canonical files.
 - Dependency audit passed with 0 vulnerabilities.
 - Secret scan passed.
 - Legal draft gate passed.

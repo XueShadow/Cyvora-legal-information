@@ -16,7 +16,8 @@
     "check:legal": "node scripts/check-legal-drafts.mjs",
     "validate:release": "node scripts/validate-release.mjs",
     "retry:notifications": "node scripts/retry-notifications.mjs",
-    "validate:migrations": "node scripts/validate-migrations.mjs"
+    "validate:migrations": "node scripts/validate-migrations.mjs",
+    "check:deployment": "node scripts/check-deployment.mjs"
   },
   "dependencies": {
     "@hookform/resolvers": "^7.0.10",

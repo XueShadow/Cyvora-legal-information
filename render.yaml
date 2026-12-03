@@ -1,0 +1,89 @@
+services:
+  - type: web
+    name: cyvora-public-website
+    runtime: docker
+    dockerfilePath: ./Dockerfile
+    dockerContext: .
+    healthCheckPath: /api/health
+    envVars:
+      - key: NEXT_PUBLIC_SITE_URL
+        sync: false
+      - key: DATABASE_URL
+        sync: false
+      - key: DATABASE_SSL
+        value: "true"
+      - key: DATABASE_WORKER_URL
+        sync: false
+      - key: DATABASE_WORKER_SSL
+        value: "true"
+      - key: SMTP_HOST
+        sync: false
+      - key: SMTP_PORT
+        sync: false
+      - key: SMTP_SECURE
+        sync: false
+      - key: SMTP_USER
+        sync: false
+      - key: SMTP_PASSWORD
+        sync: false
+      - key: FEEDBACK_FROM_EMAIL
+        sync: false
+      - key: FEEDBACK_TO_EMAIL
+        sync: false
+      - key: SECURITY_REPORT_TO_EMAIL
+        sync: false
+      - key: UPSTASH_REDIS_REST_URL
+        sync: false
+      - key: UPSTASH_REDIS_REST_TOKEN
+        sync: false
+      - key: GITHUB_REPOSITORY
+        value: "XueShadow/Cyvora"
+      - key: GITHUB_API_TOKEN
+        sync: false
+      - key: TRUSTED_PROXY
+        value: "true"
+      - key: TRUSTED_PROXY_HOPS
+        sync: false
+      - key: CSP_ENFORCE
+        value: "false"
+      - key: HSTS_ENABLED
+        value: "false"
+      - key: NOTIFICATION_WORKER_SCHEDULER
+        value: "true"
+      - key: NOTIFICATION_WORKER_HEARTBEAT_MAX_AGE_MINUTES
+        value: "30"
+      - key: NEXT_PUBLIC_SUPPORT_EMAIL
+        sync: false
+      - key: NEXT_PUBLIC_PRIVACY_CONTACT_EMAIL
+        sync: false
+      - key: NEXT_PUBLIC_SECURITY_EMAIL
+        sync: false
+
+  - type: cron
+    name: cyvora-notification-worker
+    runtime: docker
+    dockerfilePath: ./Dockerfile
+    dockerContext: .
+    schedule: "*/15 * * * *"
+    startCommand: node scripts/retry-notifications.mjs
+    envVars:
+      - key: DATABASE_WORKER_URL
+        sync: false
+      - key: DATABASE_WORKER_SSL
+        value: "true"
+      - key: SMTP_HOST
+        sync: false
+      - key: SMTP_PORT
+        sync: false
+      - key: SMTP_SECURE
+        sync: false
+      - key: SMTP_USER
+        sync: false
+      - key: SMTP_PASSWORD
+        sync: false
+      - key: FEEDBACK_FROM_EMAIL
+        sync: false
+      - key: FEEDBACK_TO_EMAIL
+        sync: false
+      - key: SECURITY_REPORT_TO_EMAIL
+        sync: false

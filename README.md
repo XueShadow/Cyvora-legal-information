@@ -26,6 +26,8 @@ npm run lint
 npm test
 npm run build
 npm run e2e
+npm run check:deployment
+npm run check:deployment
 npm run audit:dependencies
 npm run audit:secrets
 npm run check:legal

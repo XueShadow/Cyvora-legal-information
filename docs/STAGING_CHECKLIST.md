@@ -1,5 +1,12 @@
 # Staging Checklist
 
+## Render setup
+
+- Create the `cyvora-public-website` web service from `render.yaml`.
+- Create the `cyvora-notification-worker` cron service from the same blueprint.
+- Do not use `postgres`, `supabase_admin`, or `service_role` identities.
+- Verify both database role logins inherit only their dedicated app/worker roles.
+
 ## External setup
 
 - Set `NEXT_PUBLIC_SITE_URL` to the exact staging HTTPS origin.

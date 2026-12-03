@@ -156,7 +156,7 @@ Verification performed after implementation:
 |---|---|
 | `npm run typecheck` | Passed |
 | `npm run lint` | Passed |
-| `npm test` | Passed: 24 tests across 5 files |
+| `npm test` | Passed: 55 tests across 10 files |
 | `npm run build` | Passed; Next.js generated all static and dynamic routes |
 | `npm run e2e` | Passed: 4 Playwright tests against the production server |
 | Production route smoke check | Product, support, feedback, security-report, confirmation, and every legal draft route returned HTTP 200 |

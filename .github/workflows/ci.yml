@@ -100,6 +100,20 @@ jobs:
       - name: Production build
         run: npm run build
 
+      - name: Docker image build and container smoke
+        run: |
+          docker build -t cyvora-public-website:ci .
+          docker run -d --name cyvora-public-website-ci -p 3000:3000 cyvora-public-website:ci
+          for attempt in $(seq 1 30); do
+            if curl --fail --silent --show-error --output /dev/null http://127.0.0.1:3000/; then
+              break
+            fi
+            sleep 1
+          done
+          curl --fail --silent --show-error --output /dev/null http://127.0.0.1:3000/
+          curl --fail --silent --show-error --output /dev/null http://127.0.0.1:3000/feedback
+          docker rm -f cyvora-public-website-ci
+
       - name: Install Playwright Chromium
         run: npx playwright install --with-deps chromium
 

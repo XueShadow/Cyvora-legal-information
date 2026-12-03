@@ -12,6 +12,23 @@ npm run build
 npm run start
 ```
 
+## Render deployment
+
+Render can use the repository [render.yaml](../render.yaml) blueprint:
+
+1. Create a new Blueprint in Render and select this GitHub repository.
+2. Set every secret marked `sync: false` in the web and cron services.
+3. Use a dedicated Supabase login identity for `DATABASE_URL` and a separate
+   dedicated login identity for `DATABASE_WORKER_URL`.
+4. Set `NEXT_PUBLIC_SITE_URL` to the exact staging HTTPS origin.
+5. Set `TRUSTED_PROXY=true` and verify `TRUSTED_PROXY_HOPS` for Render.
+6. Configure SMTP; Gmail may receive notifications, but Gmail is not required
+   to be the sender.
+7. Deploy the web service, then verify `/api/health`.
+8. Enable the notification cron after database-worker and SMTP configuration
+   passes validation.
+9. Add the custom domain only after HTTPS readiness; enable HSTS separately.
+
 ## Required external configuration
 
 - Configure verified HTTPS DNS and canonical origin.
