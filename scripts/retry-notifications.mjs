@@ -1,14 +1,22 @@
 import nodemailer from "nodemailer";
 import pg from "pg";
 
-const databaseUrl = process.env.DATABASE_URL?.trim();
+const databaseUrl = process.env.DATABASE_WORKER_URL?.trim() || process.env.DATABASE_URL?.trim();
 if (!databaseUrl) {
-  console.error("DATABASE_URL is not configured.");
+  console.error("DATABASE_WORKER_URL is not configured.");
+  process.exit(2);
+}
+try {
+  const parsed = new URL(databaseUrl);
+  if (!["postgres:", "postgresql:"].includes(parsed.protocol)) throw new Error("Invalid");
+  if (["postgres", "supabase_admin", "service_role"].includes(parsed.username)) throw new Error("Privileged");
+} catch {
+  console.error("DATABASE_WORKER_URL is invalid or uses a privileged identity.");
   process.exit(2);
 }
 const required = [
   "SMTP_HOST", "SMTP_PORT", "SMTP_SECURE", "SMTP_USER", "SMTP_PASSWORD",
-  "FEEDBACK_FROM_EMAIL", "FEEDBACK_TO_EMAIL",
+  "FEEDBACK_FROM_EMAIL", "FEEDBACK_TO_EMAIL", "SECURITY_REPORT_TO_EMAIL",
 ];
 const missing = required.filter((name) => !process.env[name]?.trim());
 if (missing.length) {
@@ -20,7 +28,9 @@ const pool = new pg.Pool({
   connectionString: databaseUrl,
   connectionTimeoutMillis: 5000,
   statement_timeout: 5000,
-  ssl: process.env.DATABASE_SSL === "true" ? { rejectUnauthorized: true } : undefined,
+  ssl: (process.env.DATABASE_WORKER_SSL || process.env.DATABASE_SSL) === "true"
+    ? { rejectUnauthorized: true }
+    : undefined,
 });
 const transporter = nodemailer.createTransport({
   host: process.env.SMTP_HOST.trim(),
@@ -36,6 +46,23 @@ const transporter = nodemailer.createTransport({
   disableUrlAccess: true,
 });
 
+function safeErrorCode(error) {
+  if (error instanceof Error) {
+    const allowed = new Set([
+      "ETIMEDOUT",
+      "ECONNECTION",
+      "ECONNECTIONRESET",
+      "ECONNREFUSED",
+      "EAUTH",
+      "ESOCKET",
+      "Recipient not accepted",
+      "SMTP_TIMEOUT",
+    ]);
+    if (allowed.has(error.message)) return error.message;
+  }
+  return "SMTP_ERROR";
+}
+
 try {
   const result = await pool.query(
     `SELECT notification_id, channel, public_reference, subject,
@@ -49,7 +76,13 @@ try {
     const recipient = isSecurity
       ? process.env.SECURITY_REPORT_TO_EMAIL
       : process.env.FEEDBACK_TO_EMAIL;
-    if (!recipient?.trim()) continue;
+    if (!recipient?.trim()) {
+      await pool.query(
+        `SELECT public.cyvora_update_notification($1,'failed',$2)`,
+        [row.public_reference, isSecurity ? "MISSING_SECURITY_RECIPIENT" : "MISSING_FEEDBACK_RECIPIENT"],
+      );
+      continue;
+    }
     const subject = row.subject;
     const description = row.feedback_description;
     const replyEmail = row.reply_email;
@@ -75,7 +108,7 @@ try {
     } catch (error) {
       await pool.query(
         `SELECT public.cyvora_update_notification($1,'failed',$2)`,
-        [row.public_reference, error instanceof Error ? error.name : "SMTP_ERROR"],
+        [row.public_reference, safeErrorCode(error)],
       );
     }
   }

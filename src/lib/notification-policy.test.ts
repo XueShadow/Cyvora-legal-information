@@ -1,0 +1,24 @@
+import { describe, expect, it } from "vitest";
+import {
+  missingRecipientError,
+  safeNotificationErrorCode,
+  shouldTerminalFailure,
+} from "@/lib/notification-policy";
+
+describe("notification policy", () => {
+  it("terminates only at the maximum attempt count", () => {
+    expect(shouldTerminalFailure(4)).toBe(false);
+    expect(shouldTerminalFailure(5)).toBe(true);
+    expect(shouldTerminalFailure(6)).toBe(true);
+  });
+
+  it("returns safe operational error codes", () => {
+    expect(safeNotificationErrorCode(new Error("EAUTH"))).toBe("EAUTH");
+    expect(safeNotificationErrorCode(new Error("SMTP_PASSWORD=secret"))).toBe("SMTP_ERROR");
+  });
+
+  it("distinguishes missing feedback and security recipients", () => {
+    expect(missingRecipientError("feedback")).toBe("MISSING_FEEDBACK_RECIPIENT");
+    expect(missingRecipientError("security")).toBe("MISSING_SECURITY_RECIPIENT");
+  });
+});

@@ -1,5 +1,9 @@
 import { NextResponse } from "next/server";
-import { checkDatabaseHealth, getDatabaseConfig } from "@/lib/database";
+import {
+  checkDatabaseHealth,
+  checkNotificationWorkerHealth,
+  getDatabaseConfig,
+} from "@/lib/database";
 import { getFeedbackMailConfig } from "@/lib/feedback/mail";
 import { checkRedisConnectivity } from "@/lib/feedback/rate-limit";
 
@@ -14,17 +18,20 @@ export async function GET() {
   const redis = await checkRedisConnectivity();
   const feedbackMail = getFeedbackMailConfig("feedback").state;
   const securityMail = getFeedbackMailConfig("security").state;
-  const workerConfigured = process.env.NOTIFICATION_WORKER_READY === "true";
-  const externalReady =
+  const worker = await checkNotificationWorkerHealth()
+    ? "ready"
+    : "unconfigured";
+  const requiredReady =
     database === "ready" &&
     redis &&
     feedbackMail === "configured" &&
-    securityMail === "configured";
-  const status = externalReady
+    securityMail === "configured" &&
+    worker === "ready";
+  const status = requiredReady
     ? "ready"
-    : database === "ready" || redis
-      ? "degraded"
-      : "unavailable";
+    : (database === "missing" || database === "unavailable" || !redis)
+      ? "unavailable"
+      : "degraded";
   return NextResponse.json(
     {
       status,
@@ -36,7 +43,7 @@ export async function GET() {
           feedback: feedbackMail,
           security: securityMail,
         },
-        notificationWorker: workerConfigured ? "configured" : "unconfigured",
+        notificationWorker: worker,
       },
     },
     {

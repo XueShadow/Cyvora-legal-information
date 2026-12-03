@@ -18,6 +18,19 @@ jobs:
   verify:
     name: Verify website
     runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: cyvora_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d cyvora_test"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 10
     steps:
       - name: Check out repository
         uses: actions/checkout@v4
@@ -42,6 +55,31 @@ jobs:
 
       - name: Database migration validation
         run: npm run validate:migrations
+
+      - name: PostgreSQL migration replay and schema smoke test
+        env:
+          PGPASSWORD: postgres
+        run: |
+          psql -h localhost -U postgres -d cyvora_test -v ON_ERROR_STOP=1 -c "do \$\$ begin if not exists (select 1 from pg_roles where rolname='anon') then create role anon nologin; end if; if not exists (select 1 from pg_roles where rolname='authenticated') then create role authenticated nologin; end if; end \$\$;"
+          psql -h localhost -U postgres -d cyvora_test -v ON_ERROR_STOP=1 -f supabase/migrations/20261203183328_public_website_submissions.sql
+          psql -h localhost -U postgres -d cyvora_test -v ON_ERROR_STOP=1 -f supabase/migrations/202612040002_website_submission_privileges.sql
+          psql -h localhost -U postgres -d cyvora_test -v ON_ERROR_STOP=1 -f supabase/migrations/202612040003_notification_terminal_and_worker_role.sql
+          psql -h localhost -U postgres -d cyvora_test -v ON_ERROR_STOP=1 -f supabase/migrations/20261203183328_public_website_submissions.sql
+          psql -h localhost -U postgres -d cyvora_test -v ON_ERROR_STOP=1 -f supabase/migrations/202612040002_website_submission_privileges.sql
+          psql -h localhost -U postgres -d cyvora_test -v ON_ERROR_STOP=1 -f supabase/migrations/202612040003_notification_terminal_and_worker_role.sql
+          psql -h localhost -U postgres -d cyvora_test -v ON_ERROR_STOP=1 -c "select c.relname, c.relrowsecurity from pg_class c join pg_namespace n on n.oid=c.relnamespace where n.nspname='public' and c.relname like 'website_%' order by c.relname;"
+          if psql -h localhost -U postgres -d cyvora_test -tAc "set role anon; select 1 from public.website_feedback_submissions limit 1;" >/dev/null 2>&1; then
+            echo "anon unexpectedly read website feedback"
+            exit 1
+          else
+            echo "anon feedback read denied"
+          fi
+          if psql -h localhost -U postgres -d cyvora_test -tAc "set role authenticated; select 1 from public.website_security_reports limit 1;" >/dev/null 2>&1; then
+            echo "authenticated unexpectedly read website security reports"
+            exit 1
+          else
+            echo "authenticated security report read denied"
+          fi
 
       - name: Dependency security audit
         run: npm run audit:dependencies

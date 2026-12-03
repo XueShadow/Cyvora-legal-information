@@ -43,7 +43,12 @@ is enabled.
 Migration applied:
 `202612040002_website_submission_privileges.sql`.
 
-Remote ledger now includes migration version `20261203185623`.
+Remote ledger includes migration version `20261203185623`.
+
+Migration applied:
+`202612040003_notification_terminal_and_worker_role.sql`.
+
+Remote ledger includes migration version `20261203192053`.
 
 The role `cyvora_website_runtime` is NOLOGIN, NOSUPERUSER,
 NOBYPASSRLS, and has no direct table privileges. Execute grants are limited
@@ -58,9 +63,10 @@ were zero after rollback.
 
 - 43 Vitest tests passed across 9 test files at the final implementation
   checkpoint.
+- 49 Vitest tests passed across 10 test files after the health/worker update.
 - Production build passed.
 - 4 Playwright tests passed against the production server.
-- Migration validation passed for two canonical files.
+- Migration validation passed for three canonical files.
 - Dependency audit passed with 0 vulnerabilities.
 - Secret scan passed.
 - Legal draft gate passed.

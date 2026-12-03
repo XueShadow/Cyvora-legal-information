@@ -7,6 +7,7 @@ export type DatabaseConfigResult =
   | { state: "missing" | "invalid" };
 
 let pool: Pool | null = null;
+let workerPool: Pool | null = null;
 
 export function getDatabaseConfig(): DatabaseConfigResult {
   const url = process.env.DATABASE_URL?.trim();
@@ -44,11 +45,65 @@ export function getDatabasePool(): Pool | null {
   return pool;
 }
 
+export async function checkNotificationWorkerHealth(): Promise<boolean> {
+  const url = process.env.DATABASE_WORKER_URL?.trim();
+  if (!url) return false;
+  try {
+    const parsed = new URL(url);
+    if (!["postgres:", "postgresql:"].includes(parsed.protocol)) return false;
+    if (["postgres", "supabase_admin", "service_role"].includes(parsed.username)) return false;
+  } catch {
+    return false;
+  }
+
+  if (!workerPool) {
+    workerPool = new Pool({
+      connectionString: url,
+      connectionTimeoutMillis: 5_000,
+      idleTimeoutMillis: 30_000,
+      max: 2,
+      ssl: process.env.DATABASE_WORKER_SSL === "true"
+        ? { rejectUnauthorized: true }
+        : undefined,
+      statement_timeout: 5_000,
+    });
+  }
+
+  try {
+    const result = await workerPool.query(
+      `SELECT has_function_privilege(
+         current_user,
+         'public.cyvora_claim_notifications(integer)',
+         'EXECUTE'
+       ) AS can_claim,
+       has_function_privilege(
+         current_user,
+         'public.cyvora_update_notification(character varying,character varying,character varying)',
+         'EXECUTE'
+       ) AS can_update`
+    );
+    const row = result.rows[0];
+    return Boolean(row?.can_claim && row?.can_update);
+  } catch {
+    return false;
+  }
+}
+
 export async function checkDatabaseHealth(): Promise<boolean> {
   const database = getDatabasePool();
   if (!database) return false;
   try {
-    await database.query("SELECT 1");
+    const result = await database.query(
+      `SELECT to_regclass('public.website_feedback_submissions') AS feedback_table,
+              to_regclass('public.website_security_reports') AS security_table,
+              to_regclass('public.website_submission_notifications') AS notification_table,
+              to_regprocedure('public.cyvora_persist_feedback(uuid,character varying,character varying,character varying,character varying,character varying,character varying,character varying,character varying,character varying,smallint)') AS persist_feedback,
+              to_regprocedure('public.cyvora_persist_security_report(uuid,character varying,character varying,character varying,character varying,character varying,character varying,character varying,character varying)') AS persist_security,
+              to_regprocedure('public.cyvora_update_notification(character varying,character varying,character varying)') AS update_notification,
+              to_regprocedure('public.cyvora_claim_notifications(integer)') AS claim_notifications`
+    );
+    const row = result.rows[0];
+    if (!row || Object.values(row).some((value) => value === null)) return false;
     return true;
   } catch {
     return false;
