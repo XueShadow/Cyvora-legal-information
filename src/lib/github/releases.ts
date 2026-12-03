@@ -2,6 +2,7 @@ export type GitHubReleaseAsset = {
   name: string;
   size: number;
   browserDownloadUrl: string;
+  contentType: string | null;
 };
 
 export type PublishedRelease = {
@@ -34,6 +35,7 @@ type GitHubAssetResponse = {
   name?: unknown;
   size?: unknown;
   browser_download_url?: unknown;
+  content_type?: unknown;
 };
 
 type GitHubReleaseResponse = {
@@ -84,7 +86,11 @@ function asHttpsUrl(value: unknown): string | null {
   }
 }
 
-function parseAsset(asset: GitHubAssetResponse, repository: string): GitHubReleaseAsset | null {
+function parseAsset(
+  asset: GitHubAssetResponse,
+  repository: string,
+  tag: string,
+): GitHubReleaseAsset | null {
   if (
     typeof asset.name !== "string" ||
     !asset.name.toLowerCase().endsWith(".apk") ||
@@ -99,13 +105,17 @@ function parseAsset(asset: GitHubAssetResponse, repository: string): GitHubRelea
   if (!downloadUrl) return null;
 
   const parsedUrl = new URL(downloadUrl);
-  const expectedPrefix = `/${repository}/releases/download/`;
+  const expectedPrefix = `/${repository}/releases/download/${encodeURIComponent(tag)}/`;
   if (!parsedUrl.pathname.startsWith(expectedPrefix)) return null;
 
   return {
     name: asset.name,
     size: asset.size,
     browserDownloadUrl: downloadUrl,
+    contentType:
+      typeof asset.content_type === "string" && asset.content_type.trim()
+        ? asset.content_type.trim()
+        : null,
   };
 }
 
@@ -128,11 +138,12 @@ function parseRelease(
 
   const pageUrl = asHttpsUrl(release.html_url);
   if (!pageUrl || !new URL(pageUrl).pathname.startsWith(`/${repository}/releases/`)) return null;
+  const tag = release.tag_name;
 
   const rawAssets = Array.isArray(release.assets) ? release.assets : [];
   const apkAssets = rawAssets
     .filter((asset): asset is GitHubAssetResponse => typeof asset === "object" && asset !== null)
-    .map((asset) => parseAsset(asset, repository))
+    .map((asset) => parseAsset(asset, repository, tag))
     .filter((asset): asset is GitHubReleaseAsset => asset !== null);
 
   return {
@@ -254,9 +265,11 @@ export async function fetchReleaseCatalog(
     };
   }
 
-  const stableRelease = releases.find((release) =>
-    !release.prerelease && release.apkAssets.length > 0
-  ) ?? null;
+  const newestStableRelease = releases.find((release) => !release.prerelease) ?? null;
+  const stableRelease =
+    newestStableRelease && newestStableRelease.apkAssets.length > 0
+      ? newestStableRelease
+      : null;
 
   return {
     state: "available",

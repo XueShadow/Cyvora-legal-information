@@ -26,6 +26,10 @@ npm run lint
 npm test
 npm run build
 npm run e2e
+npm run audit:dependencies
+npm run audit:secrets
+npm run check:legal
+npm run validate:release
 ```
 
 ## Product and publication boundaries

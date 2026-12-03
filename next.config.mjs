@@ -9,6 +9,10 @@ const nextConfig = {
   pageExtensions: ["js", "jsx", "md", "mdx", "ts", "tsx"],
   poweredByHeader: false,
   async headers() {
+    const isHttpsProduction =
+      process.env.NODE_ENV === "production" &&
+      process.env.HSTS_ENABLED === "true" &&
+      process.env.NEXT_PUBLIC_SITE_URL?.startsWith("https://");
     return [
       {
         source: "/:path*",
@@ -23,6 +27,9 @@ const nextConfig = {
             key: "Permissions-Policy",
             value: "camera=(), microphone=(), geolocation=(), payment=()",
           },
+          ...(isHttpsProduction
+            ? [{ key: "Strict-Transport-Security", value: "max-age=31536000" }]
+            : []),
         ],
       },
     ];

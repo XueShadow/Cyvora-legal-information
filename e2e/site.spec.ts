@@ -44,6 +44,9 @@ test("key product and support routes render", async ({ page }) => {
       expect(response.headers()["cross-origin-resource-policy"]).toBe("same-origin");
       expect(response.headers()["cross-origin-opener-policy"]).toBe("same-origin");
       expect(response.headers()["x-permitted-cross-domain-policies"]).toBe("none");
+      expect(response.headers()["content-security-policy-report-only"]).toContain(
+        "default-src 'self'",
+      );
     }
   }
 
@@ -121,5 +124,15 @@ test("mobile navigation, search, FAQ filter, and layout work", async ({ page }) 
       content: document.documentElement.scrollWidth,
     }));
     expect(dimensions.content, path).toBeLessThanOrEqual(dimensions.viewport);
+  }
+
+  for (const width of [320, 390, 768, 1024, 1440]) {
+    await page.setViewportSize({ width, height: 900 });
+    await page.goto("/", { waitUntil: "domcontentloaded" });
+    const dimensions = await page.evaluate(() => ({
+      viewport: document.documentElement.clientWidth,
+      content: document.documentElement.scrollWidth,
+    }));
+    expect(dimensions.content, `home at ${width}px`).toBeLessThanOrEqual(dimensions.viewport);
   }
 });

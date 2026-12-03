@@ -40,6 +40,15 @@ jobs:
       - name: Unit and route tests
         run: npm test
 
+      - name: Dependency security audit
+        run: npm run audit:dependencies
+
+      - name: Secret-pattern scan
+        run: npm run audit:secrets
+
+      - name: Legal draft publication gate
+        run: npm run check:legal
+
       - name: Production build
         run: npm run build
 

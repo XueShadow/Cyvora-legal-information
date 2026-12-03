@@ -54,6 +54,79 @@ beforeEach(() => {
 });
 
 describe("fetchReleaseCatalog", () => {
+  it("does not fall back from a newer stable release without APK to an older stable APK", async () => {
+    const payload = [
+      {
+        ...releasePayload[2],
+        id: 10,
+        name: "Newest stable",
+        tag_name: "v2.0.0",
+        published_at: "2026-12-03T10:00:00Z",
+        html_url: "https://github.com/XueShadow/Cyvora/releases/tag/v2.0.0",
+        assets: [{ name: "SHA256SUMS.txt", size: 100, browser_download_url: "https://github.com/XueShadow/Cyvora/releases/download/v2.0.0/SHA256SUMS.txt" }],
+      },
+      {
+        ...releasePayload[2],
+        id: 11,
+        name: "Older stable",
+        tag_name: "v1.9.0",
+        published_at: "2026-12-02T10:00:00Z",
+        html_url: "https://github.com/XueShadow/Cyvora/releases/tag/v1.9.0",
+        assets: [{ name: "cyvora.apk", size: 100, browser_download_url: "https://github.com/XueShadow/Cyvora/releases/download/v1.9.0/cyvora.apk" }],
+      },
+    ];
+    const fetcher = vi.fn().mockResolvedValue(
+      new Response(JSON.stringify(payload), { status: 200 }),
+    );
+
+    const result = await fetchReleaseCatalog(fetcher);
+
+    expect(result.state).toBe("available");
+    if (result.state !== "available") return;
+    expect(result.stableRelease).toBeNull();
+    expect(result.releases.find((release) => release.tag === "v1.9.0")?.apkAssets).toHaveLength(1);
+  });
+
+  it("keeps prereleases separate and rejects APK assets with the wrong release tag", async () => {
+    const payload = [
+      {
+        ...releasePayload[0],
+        id: 12,
+        name: "Preview",
+        tag_name: "v2.0.0-rc.1",
+        assets: [{
+          name: "cyvora-preview.apk",
+          size: 100,
+          browser_download_url: "https://github.com/XueShadow/Cyvora/releases/download/v1.9.0/cyvora-preview.apk",
+        }],
+      },
+      {
+        ...releasePayload[2],
+        id: 13,
+        name: "Stable",
+        tag_name: "v1.9.0",
+        published_at: "2026-12-01T10:00:00Z",
+        assets: [{
+          name: "cyvora.apk",
+          size: 100,
+          browser_download_url: "https://github.com/XueShadow/Cyvora/releases/download/v1.9.0/cyvora.apk",
+        }],
+      },
+    ];
+    const fetcher = vi.fn().mockResolvedValue(
+      new Response(JSON.stringify(payload), { status: 200 }),
+    );
+
+    const result = await fetchReleaseCatalog(fetcher);
+
+    expect(result.state).toBe("available");
+    if (result.state !== "available") return;
+    const preview = result.releases.find((release) => release.tag === "v2.0.0-rc.1");
+    expect(preview?.prerelease).toBe(true);
+    expect(preview?.apkAssets).toHaveLength(0);
+    expect(result.stableRelease?.tag).toBe("v1.9.0");
+  });
+
   it("excludes drafts and prereleases from the stable APK card", async () => {
     const fetcher = vi.fn().mockResolvedValue(
       new Response(JSON.stringify(releasePayload), { status: 200 }),
@@ -129,6 +202,52 @@ describe("fetchReleaseCatalog", () => {
     const result = await fetchReleaseCatalog(fetcher);
 
     expect(result.state).toBe("unavailable");
+    expect(result.stableRelease).toBeNull();
+  });
+
+  it("fails closed for 404, 429, and 5xx API responses", async () => {
+    for (const status of [404, 429, 500, 503]) {
+      const fetcher = vi.fn().mockResolvedValue(new Response("", { status }));
+      const result = await fetchReleaseCatalog(fetcher);
+      expect(result.state).toBe("unavailable");
+      expect(result.releases).toEqual([]);
+      expect(result.stableRelease).toBeNull();
+    }
+  });
+
+  it("fails closed for invalid JSON and a non-array API payload", async () => {
+    const invalidJson = vi.fn().mockResolvedValue(
+      new Response("{invalid", { status: 200, headers: { "Content-Type": "application/json" } }),
+    );
+    expect((await fetchReleaseCatalog(invalidJson)).state).toBe("unavailable");
+
+    const invalidShape = vi.fn().mockResolvedValue(
+      new Response(JSON.stringify({ releases: [] }), { status: 200 }),
+    );
+    expect((await fetchReleaseCatalog(invalidShape)).state).toBe("unavailable");
+  });
+
+  it("rejects an APK asset from an unrelated repository", async () => {
+    const payload = [{
+      ...releasePayload[2],
+      id: 14,
+      name: "Stable",
+      tag_name: "v1.9.0",
+      published_at: "2026-12-02T10:00:00Z",
+      html_url: "https://github.com/XueShadow/Cyvora/releases/tag/v1.9.0",
+      assets: [{
+        name: "cyvora.apk",
+        size: 100,
+        browser_download_url: "https://github.com/OtherOwner/Cyvora/releases/download/v1.9.0/cyvora.apk",
+      }],
+    }];
+    const fetcher = vi.fn().mockResolvedValue(
+      new Response(JSON.stringify(payload), { status: 200 }),
+    );
+
+    const result = await fetchReleaseCatalog(fetcher);
+    expect(result.state).toBe("available");
+    if (result.state !== "available") return;
     expect(result.stableRelease).toBeNull();
   });
 

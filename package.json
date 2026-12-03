@@ -10,7 +10,11 @@
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
     "test:watch": "vitest",
-    "e2e": "playwright test"
+    "e2e": "playwright test",
+    "audit:dependencies": "npm audit --omit=dev --audit-level=high",
+    "audit:secrets": "node scripts/check-secrets.mjs",
+    "check:legal": "node scripts/check-legal-drafts.mjs",
+    "validate:release": "node scripts/validate-release.mjs"
   },
   "dependencies": {
     "@hookform/resolvers": "^7.0.10",

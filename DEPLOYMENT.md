@@ -46,7 +46,9 @@ Keep server-only credentials in the host's secret manager. Never use a
    `X-Forwarded-For` (or `X-Real-IP`) only to derive a keyed rate-limit
    identifier; it does not persist the raw address. The endpoint also checks
    the request Origin against `NEXT_PUBLIC_SITE_URL`. Verify the provider's
-   header behavior before enabling feedback.
+   header behavior before enabling feedback. Set `TRUSTED_PROXY=true` only
+   after trust is established and set `TRUSTED_PROXY_HOPS` to the verified hop
+   count.
 8. Confirm public privacy/support/security contact values and that each inbox
    is actively monitored.
 9. Obtain qualified Philippine legal review for all draft policies and approve
@@ -83,11 +85,11 @@ Keep server-only credentials in the host's secret manager. Never use a
 - The application sets `X-Content-Type-Options`, `X-Frame-Options`,
   `Referrer-Policy`, `Permissions-Policy`, `Cross-Origin-Opener-Policy`,
   `Cross-Origin-Resource-Policy`, and `X-Permitted-Cross-Domain-Policies`.
-- The app does not set `Content-Security-Policy` or
-  `Strict-Transport-Security`. Configure HTTPS and HSTS at the selected
-  trusted edge after domain/subdomain readiness is confirmed. Design and test a
-  nonce-compatible CSP for Next.js before production; do not add a blanket
-  inline-script exception as a substitute.
+- The proxy emits nonce-based `Content-Security-Policy-Report-Only` by default.
+  Set `CSP_ENFORCE=true` only after browser testing confirms legitimate
+  functionality. The app does not enable HSTS unless `HSTS_ENABLED=true` and
+  `NEXT_PUBLIC_SITE_URL` is HTTPS. Do not enable HSTS preload/includeSubDomains
+  until domain ownership and HTTPS readiness are confirmed.
 
 ## Secrets and public values
 

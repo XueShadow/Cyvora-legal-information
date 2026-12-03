@@ -8,7 +8,13 @@ type RateLimitResult = "allowed" | "limited" | "unavailable";
 export type FeedbackChannel = "feedback" | "security";
 
 const redisConfigSchema = z.object({
-  url: z.string().url(),
+  url: z.string().refine((value) => {
+    try {
+      return ["https:", "http:"].includes(new URL(value).protocol);
+    } catch {
+      return false;
+    }
+  }),
   token: z.string().min(1),
 });
 
@@ -19,10 +25,19 @@ export function isFeedbackRateLimitConfigured(): boolean {
   }).success;
 }
 
-function resolveClientAddress(request: Request): string | null {
+export function resolveClientAddress(request: Request): string | null {
+  if (process.env.TRUSTED_PROXY !== "true") return null;
+
+  const rawHops = process.env.TRUSTED_PROXY_HOPS?.trim() || "1";
+  if (!/^\d+$/.test(rawHops)) return null;
+  const hops = Number(rawHops);
+  if (!Number.isInteger(hops) || hops < 1 || hops > 10) return null;
+
   const forwarded = request.headers.get("x-forwarded-for");
   const candidates = forwarded?.split(",").map((part) => part.trim()).filter(Boolean) ?? [];
-  const candidate = candidates[candidates.length - 1] ?? request.headers.get("x-real-ip")?.trim();
+  const candidate = candidates.length
+    ? candidates[candidates.length - hops]
+    : request.headers.get("x-real-ip")?.trim();
   if (!candidate || !isIP(candidate)) return null;
   return candidate;
 }
@@ -47,7 +62,17 @@ export async function checkFeedbackRateLimit(
   });
 
   try {
-    const result = await limiter.limit(addressKey);
+    let timeout: ReturnType<typeof setTimeout> | undefined;
+    const timeoutPromise = new Promise<never>((_, reject) => {
+      timeout = setTimeout(() => reject(new Error("Redis timeout")), 3_000);
+      timeout.unref?.();
+    });
+    let result;
+    try {
+      result = await Promise.race([limiter.limit(addressKey), timeoutPromise]);
+    } finally {
+      if (timeout) clearTimeout(timeout);
+    }
     return result.success ? "allowed" : "limited";
   } catch (error) {
     console.error("Cyvora feedback rate-limit service failed.", error instanceof Error ? error.name : "UnknownError");
