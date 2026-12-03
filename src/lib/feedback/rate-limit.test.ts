@@ -48,4 +48,54 @@ describe("feedback rate-limit configuration", () => {
     vi.stubEnv("TRUSTED_PROXY_HOPS", "0");
     expect(resolveClientAddress(request)).toBeNull();
   });
+
+  it("supports IPv6 and multiple trusted proxies", () => {
+    vi.stubEnv("TRUSTED_PROXY", "true");
+    vi.stubEnv("TRUSTED_PROXY_HOPS", "2");
+
+    const request = new Request("https://cyvora.example/api/feedback", {
+      headers: {
+        "x-forwarded-for": "2001:db8::1, 198.51.100.20, 203.0.113.10",
+      },
+    });
+    expect(resolveClientAddress(request)).toBe("2001:db8::1");
+  });
+
+  it("rejects empty forwarding elements and malformed IPs", () => {
+    vi.stubEnv("TRUSTED_PROXY", "true");
+    vi.stubEnv("TRUSTED_PROXY_HOPS", "1");
+
+    for (const value of [
+      "198.51.100.20,,203.0.113.10",
+      "198.51.100.20, ",
+      "not-an-ip,203.0.113.10",
+      "999.999.999.999,203.0.113.10",
+    ]) {
+      const request = new Request("https://cyvora.example/api/feedback", {
+        headers: { "x-forwarded-for": value },
+      });
+      expect(resolveClientAddress(request)).toBeNull();
+    }
+  });
+
+  it("handles spoofed prefixes according to the trusted-hop boundary", () => {
+    vi.stubEnv("TRUSTED_PROXY", "true");
+    vi.stubEnv("TRUSTED_PROXY_HOPS", "1");
+
+    const request = new Request("https://cyvora.example/api/feedback", {
+      headers: { "x-forwarded-for": "198.51.100.50, 198.51.100.20, 203.0.113.10" },
+    });
+    expect(resolveClientAddress(request)).toBe("198.51.100.20");
+  });
+
+  it("handles missing forwarding headers and direct trusted-proxy requests", () => {
+    vi.stubEnv("TRUSTED_PROXY", "true");
+    vi.stubEnv("TRUSTED_PROXY_HOPS", "1");
+    expect(resolveClientAddress(new Request("https://cyvora.example/api/feedback"))).toBeNull();
+
+    const direct = new Request("https://cyvora.example/api/feedback", {
+      headers: { "x-real-ip": "192.0.2.44" },
+    });
+    expect(resolveClientAddress(direct)).toBe("192.0.2.44");
+  });
 });

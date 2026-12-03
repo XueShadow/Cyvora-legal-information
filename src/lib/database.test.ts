@@ -18,5 +18,11 @@ describe("database configuration", () => {
       state: "configured",
       url: "postgresql://user:password@localhost/cyvora",
     });
+
+    vi.stubEnv("DATABASE_URL", "postgresql://postgres:password@localhost/cyvora");
+    expect(getDatabaseConfig()).toEqual({ state: "invalid" });
+
+    vi.stubEnv("DATABASE_URL", "postgresql://service_role:password@localhost/cyvora");
+    expect(getDatabaseConfig()).toEqual({ state: "invalid" });
   });
 });

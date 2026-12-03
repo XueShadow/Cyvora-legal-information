@@ -35,7 +35,8 @@ Keep server-only credentials in the host's secret manager. Never use a
    recipient must explicitly accept the message before the site shows a
    reference; this is not proof of final inbox delivery.
 4. Configure `DATABASE_URL` and `DATABASE_SSL=true` for Neon/PostgreSQL.
-   Review and run `migrations/202612040001_public_website_submissions.sql` only after
+   Review and run `supabase/migrations/20261203183328_public_website_submissions.sql` and
+   `supabase/migrations/202612040002_website_submission_privileges.sql` only after
    operator approval. Verify database health at `/api/health`.
 5. Restrict the security mailbox to authorized reviewers, enforce MFA and
    least privilege through the mail provider, verify monitoring and retention,

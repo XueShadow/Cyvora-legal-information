@@ -1,0 +1,73 @@
+# Final Implementation Report
+
+## Repository
+
+- Repository: `XueShadow/Cyvora-legal-information`
+- Starting implementation commit: `14e3303`
+- Supabase target: `srpbpmbnfqkpaqijycqw`
+- Dashboard: https://supabase.com/dashboard/project/srpbpmbnfqkpaqijycqw
+
+## Audit baseline
+
+The repository uses Next.js 16, TypeScript, React, Upstash, Nodemailer, and
+PostgreSQL. Previous implementation commits added persistent feedback tables,
+separate security-report tables, email-only acknowledgement, notification retry,
+CSP report-only headers, legal draft gating, and release safety.
+
+## Implemented independently
+
+- Trusted forwarding-chain parsing was corrected for IPv4/IPv6 and validated
+  hop counts, malformed chains, empty elements, and direct requests.
+- Canonical Supabase migrations are under `supabase/migrations/`.
+- A non-destructive privilege migration defines a dedicated NOLOGIN
+  `cyvora_website_runtime` role, SECURITY DEFINER submission/notification
+  functions, RLS-compatible direct-access revocation, and execute-only grants.
+- The application database layer now invokes restricted database functions
+  instead of directly inserting or updating sensitive tables.
+- Database configuration rejects `postgres`, `supabase_admin`, and
+  `service_role` usernames.
+- Security notification emails remain limited to reference metadata.
+- Notification retry uses locked/bounded claims and a maximum retry count.
+- CSP reporting has been disabled from the response directive; no reports are
+  claimed to be collected or persisted.
+- Public health now separates website, database, Redis, SMTP, and worker state.
+- Public contact values remain environment-configurable and no personal Gmail
+  address is published.
+
+## Supabase state
+
+Migration `202612040001_public_website_submissions` is already in the remote
+ledger as version `20261203183328`. The three namespaced tables exist and RLS
+is enabled.
+
+Pending migration:
+`202612040002_website_submission_privileges.sql`.
+
+No data is changed by the pending migration. It creates a role/functions/grants
+and does not create administrator tables or authentication.
+
+## Verification
+
+- 43 Vitest tests passed across 9 test files at the final implementation
+  checkpoint.
+- Production build passed.
+- 4 Playwright tests passed against the production server.
+- Migration validation passed for two canonical files.
+- Dependency audit passed with 0 vulnerabilities.
+- Secret scan passed.
+- Legal draft gate passed.
+
+## Blocked actions
+
+- Supabase CLI was not installed, so no CLI `db push --remote --dry-run` was
+  possible.
+- The first migration has already been applied and verified through Supabase;
+  the pending privilege migration has not been applied.
+- Remote backup/recovery status is not independently verified.
+- `DATABASE_URL`, SMTP, Upstash, and notification-worker credentials remain
+  operator configuration.
+- Live staging and production verification remain blocked.
+
+## Final status
+
+NOT PRODUCTION READY.

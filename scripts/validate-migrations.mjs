@@ -1,6 +1,6 @@
 import { readdir, readFile } from "node:fs/promises";
 
-const directory = "migrations";
+const directory = "supabase/migrations";
 const files = (await readdir(directory)).filter((file) => /^\d{12,}_.*\.sql$/.test(file)).sort();
 if (files.length === 0) {
   console.error("No migration SQL files found.");
@@ -8,9 +8,9 @@ if (files.length === 0) {
 }
 
 const required = [
-  "CREATE TABLE IF NOT EXISTS website_feedback_submissions",
-  "CREATE TABLE IF NOT EXISTS website_security_reports",
-  "CREATE TABLE IF NOT EXISTS website_submission_notifications",
+  "CREATE TABLE IF NOT EXISTS public.website_feedback_submissions",
+  "CREATE TABLE IF NOT EXISTS public.website_security_reports",
+  "CREATE TABLE IF NOT EXISTS public.website_submission_notifications",
 ];
 
 const combined = (await Promise.all(files.map((file) => readFile(`${directory}/${file}`, "utf8")))).join("\n");

@@ -19,6 +19,9 @@ export function getDatabaseConfig(): DatabaseConfigResult {
     if (!parsed.hostname || !parsed.username || !parsed.password) {
       return { state: "invalid" };
     }
+    if (["postgres", "supabase_admin", "service_role"].includes(parsed.username)) {
+      return { state: "invalid" };
+    }
   } catch {
     return { state: "invalid" };
   }
@@ -74,9 +77,6 @@ async function insertSubmission(
   idempotencyKey: string,
 ): Promise<PersistedSubmission> {
   const id = randomUUID();
-  const table = channel === "security"
-    ? "website_security_reports"
-    : "website_feedback_submissions";
   const category = submission.category;
   const replyEmail = submission.replyEmail || null;
   const appVersion = submission.appVersion || null;
@@ -84,38 +84,27 @@ async function insertSubmission(
   const deviceModel = submission.deviceModel || null;
   const rating = "rating" in submission ? submission.rating ?? null : null;
 
-  const result = await client.query(
-    `INSERT INTO ${table}
-      (id, public_reference, idempotency_key, category, subject, description,
-       reply_email, app_version, android_version, device_model, rating)
-     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)
-     ON CONFLICT (idempotency_key) DO NOTHING
-     RETURNING id, public_reference`,
-    [id, reference, idempotencyKey, category, submission.subject,
-      submission.description, replyEmail, appVersion, androidVersion, deviceModel, rating],
-  );
-
-  if (result.rowCount && result.rows[0]) {
-    const inserted = result.rows[0] as { id: string; public_reference: string };
-    await client.query(
-      `INSERT INTO website_submission_notifications
-        (id, channel, ${channel === "security" ? "security_report_id" : "feedback_submission_id"},
-         public_reference, status, attempts)
-       VALUES ($1,$2,$3,$4,'pending',0)`,
-      [randomUUID(), channel, inserted.id, inserted.public_reference],
+  let result;
+  if (channel === "security") {
+    result = await client.query(
+      `SELECT id, public_reference, created
+       FROM public.cyvora_persist_security_report($1,$2,$3,$4,$5,$6,$7,$8,$9)`,
+      [id, reference, idempotencyKey, submission.subject, submission.description,
+        replyEmail, appVersion, androidVersion, deviceModel],
     );
-    return { id: inserted.id, reference: inserted.public_reference, created: true };
+  } else {
+    result = await client.query(
+      `SELECT id, public_reference, created
+       FROM public.cyvora_persist_feedback($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)`,
+      [id, reference, idempotencyKey, category, submission.subject, submission.description,
+        replyEmail, appVersion, androidVersion, deviceModel, rating],
+    );
   }
-
-  const existing = await client.query(
-    `SELECT id, public_reference FROM ${table} WHERE idempotency_key = $1 LIMIT 1`,
-    [idempotencyKey],
-  );
-  if (!existing.rows[0]) throw new Error("Idempotency lookup failed.");
+  if (!result.rows[0]) throw new Error("Idempotency lookup failed.");
   return {
-    id: existing.rows[0].id as string,
-    reference: existing.rows[0].public_reference as string,
-    created: false,
+    id: result.rows[0].id as string,
+    reference: result.rows[0].public_reference as string,
+    created: result.rows[0].created as boolean,
   };
 }
 
@@ -156,10 +145,7 @@ export async function updateSubmissionNotification(
   const database = getDatabasePool();
   if (!database) return;
   await database.query(
-    `UPDATE website_submission_notifications
-     SET status=$2, attempts=attempts+1,
-         last_error_code=$3, updated_at=NOW()
-     WHERE public_reference=$1`,
+    `SELECT public.cyvora_update_notification($1,$2,$3)`,
     [reference, status, errorCode || null],
   );
 }

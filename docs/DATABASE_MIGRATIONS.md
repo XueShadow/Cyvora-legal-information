@@ -15,7 +15,7 @@ Do not put the password or full connection string in source control or
 
 ```powershell
 npm run validate:migrations
-psql "$env:DATABASE_URL" -f migrations/202612040001_public_website_submissions.sql
+psql "$env:DATABASE_URL" -f supabase/migrations/20261203183328_public_website_submissions.sql
 ```
 
 Do not apply migrations to production without explicit authorization. Back up

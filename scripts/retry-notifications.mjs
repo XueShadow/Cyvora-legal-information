@@ -37,21 +37,11 @@ const transporter = nodemailer.createTransport({
 });
 
 try {
-  const result = await pool.query(`
-    SELECT n.id, n.channel, n.public_reference,
-           f.subject AS feedback_subject, f.description AS feedback_description,
-           f.reply_email AS feedback_reply_email,
-           s.subject AS security_subject, s.description AS security_description,
-           s.reply_email AS security_reply_email
-    FROM website_submission_notifications n
-    LEFT JOIN website_feedback_submissions f ON f.id=n.feedback_submission_id
-    LEFT JOIN website_security_reports s ON s.id=n.security_report_id
-    WHERE n.status IN ('pending','failed')
-      AND n.attempts < 5
-      AND n.updated_at < NOW() - INTERVAL '15 minutes'
-    ORDER BY n.updated_at
-    LIMIT 25
-  `);
+  const result = await pool.query(
+    `SELECT notification_id, channel, public_reference, subject,
+            reply_email, feedback_description
+     FROM public.cyvora_claim_notifications(25)`,
+  );
 
   let accepted = 0;
   for (const row of result.rows) {
@@ -60,9 +50,9 @@ try {
       ? process.env.SECURITY_REPORT_TO_EMAIL
       : process.env.FEEDBACK_TO_EMAIL;
     if (!recipient?.trim()) continue;
-    const subject = isSecurity ? row.security_subject : row.feedback_subject;
-    const description = isSecurity ? row.security_description : row.feedback_description;
-    const replyEmail = isSecurity ? row.security_reply_email : row.feedback_reply_email;
+    const subject = row.subject;
+    const description = row.feedback_description;
+    const replyEmail = row.reply_email;
     try {
       const sent = await transporter.sendMail({
         from: process.env.FEEDBACK_FROM_EMAIL,
@@ -78,19 +68,14 @@ try {
       );
       if (!ok) throw new Error("Recipient not accepted");
       await pool.query(
-        `UPDATE website_submission_notifications
-         SET status='accepted', attempts=attempts+1, updated_at=NOW(), last_error_code=NULL
-         WHERE id=$1`,
-        [row.id],
+        `SELECT public.cyvora_update_notification($1,'accepted',NULL)`,
+        [row.public_reference],
       );
       accepted++;
     } catch (error) {
       await pool.query(
-        `UPDATE website_submission_notifications
-         SET status='failed', attempts=attempts+1, updated_at=NOW(),
-             last_error_code=$2
-         WHERE id=$1`,
-        [row.id, error instanceof Error ? error.name : "SMTP_ERROR"],
+        `SELECT public.cyvora_update_notification($1,'failed',$2)`,
+        [row.public_reference, error instanceof Error ? error.name : "SMTP_ERROR"],
       );
     }
   }

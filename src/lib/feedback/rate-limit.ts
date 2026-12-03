@@ -25,6 +25,30 @@ export function isFeedbackRateLimitConfigured(): boolean {
   }).success;
 }
 
+export async function checkRedisConnectivity(): Promise<boolean> {
+  const config = redisConfigSchema.safeParse({
+    url: process.env.UPSTASH_REDIS_REST_URL,
+    token: process.env.UPSTASH_REDIS_REST_TOKEN,
+  });
+  if (!config.success) return false;
+  try {
+    const redis = new Redis(config.data);
+    let timeout: ReturnType<typeof setTimeout> | undefined;
+    const timeoutPromise = new Promise<never>((_, reject) => {
+      timeout = setTimeout(() => reject(new Error("Redis timeout")), 3_000);
+      timeout.unref?.();
+    });
+    try {
+      await Promise.race([redis.ping(), timeoutPromise]);
+    } finally {
+      if (timeout) clearTimeout(timeout);
+    }
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 export function resolveClientAddress(request: Request): string | null {
   if (process.env.TRUSTED_PROXY !== "true") return null;
 
@@ -34,8 +58,11 @@ export function resolveClientAddress(request: Request): string | null {
   if (!Number.isInteger(hops) || hops < 1 || hops > 10) return null;
 
   const forwarded = request.headers.get("x-forwarded-for");
-  const candidates = forwarded?.split(",").map((part) => part.trim()).filter(Boolean) ?? [];
+  const candidates = forwarded === null
+    ? []
+    : forwarded.split(",").map((part) => part.trim());
   if (candidates.length > 0) {
+    if (candidates.some((item) => item.length === 0)) return null;
     if (candidates.length <= hops) return null;
     if (!candidates.every((item) => isIP(item))) return null;
     const candidate = candidates[candidates.length - hops - 1];
