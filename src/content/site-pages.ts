@@ -183,7 +183,10 @@ export const sitePages: Record<string, SitePage> = {
           "Physical-device, OEM, Android lifecycle, and release-signing behavior.",
         ],
         note: "No security certification or independent production penetration test was verified. No software can prevent every scam or attack.",
-        links: [{ label: "Report a vulnerability safely", href: "/legal/security-disclosure" }],
+        links: [
+          { label: "Private security report form", href: "/security/report" },
+          { label: "Security disclosure draft", href: "/legal/security-disclosure" },
+        ],
       },
     ],
   ),
@@ -1120,7 +1123,7 @@ export const sitePages: Record<string, SitePage> = {
     "Security Disclosure",
     "Security",
     "Responsible reporting guidance with no fabricated security contact or safe-harbor promise.",
-    "A dedicated security-disclosure mailbox and approved safe-harbor policy have not been provided. Do not put sensitive vulnerability details in a public issue or ordinary feedback form.",
+    "A separate security-report form is available only when its private email destination is configured. This draft does not grant safe harbor or promise a response time.",
     [
       {
         heading: "Before reporting",
@@ -1132,8 +1135,8 @@ export const sitePages: Record<string, SitePage> = {
       {
         heading: "How to report",
         body: [
-          "The operator must configure a monitored private security contact and publish a reviewed disclosure workflow. No dedicated security email or response-time commitment is currently available.",
-          "Do not submit vulnerability details through public GitHub Issues. Use a private reporting channel only after its availability is confirmed.",
+          "The private security report form sends submissions only to the separately configured SECURITY_REPORT_TO_EMAIL mailbox. This repository does not provide a public issue-creation flow or a web dashboard for vulnerability reports.",
+          "The operator must restrict that mailbox to authorized security reviewers, require strong account protection, and confirm the channel is monitored before accepting sensitive reports. No response-time commitment is made.",
         ],
       },
       {
@@ -1141,7 +1144,10 @@ export const sitePages: Record<string, SitePage> = {
         body: [
           "No safe-harbor authorization is granted by this draft. Do not assume testing is authorized because this policy exists.",
         ],
-        links: [{ label: "General feedback", href: "/feedback" }],
+        links: [
+          { label: "Private security report form", href: "/security/report" },
+          { label: "General feedback", href: "/feedback" },
+        ],
       },
     ],
     { draft: true, status: "Draft · private reporting channel not configured" },
@@ -1150,33 +1156,34 @@ export const sitePages: Record<string, SitePage> = {
     "Feedback Privacy Notice",
     "Feedback Center",
     "Explain website feedback collection, email delivery, rate limiting, and attachment limits.",
-    "The feedback endpoint does not store submissions in a Cyvora database. It sends a validated message to a server-configured mailbox only when SMTP and durable rate limiting are configured.",
+    "Website feedback is validated and sent to a configured private mailbox. The website has no feedback database, status dashboard, or public submission list.",
     [
       {
         heading: "Information submitted",
         body: [
-          "A submission may include category, subject, description, optional overall rating, optional app/Android/device details entered by you, and an optional reply email address. Device details are not read automatically.",
+          "A submission may include category, subject, description (including security-report details on the separate private form), optional overall rating, optional app/Android/device details entered by you, and an optional reply email address. Device details are not read automatically.",
           "Screenshot and file attachments are not accepted. Do not include passwords, OTPs, private messages, authentication tokens, personal documents, or confidential screenshots.",
         ],
       },
       {
         heading: "Delivery and access",
         body: [
-          "The server sends the submission to the configured support mailbox; security reports are sent only to a separately configured mailbox. The application does not create a public feedback list or attachment URL.",
-          "The recipient mailbox and mail provider may retain messages under their own practices. The website does not control mailbox copies or provide deletion from the recipient's mail system.",
+          "The server sends ordinary feedback to FEEDBACK_TO_EMAIL and security reports to the separate SECURITY_REPORT_TO_EMAIL destination. A random reference is included in the email and shown after the recipient mail server accepts the message. The website does not retain submission content or create a public list.",
+          "The recipient mailbox and mail provider may retain messages under their own practices. The website does not control mailbox copies, provide status tracking, or delete messages from the recipient's mail system.",
         ],
       },
       {
         heading: "Rate limiting and choices",
         body: [
-          "The endpoint uses a configured Upstash rate-limit store and stores a hash of the network identifier for abuse prevention. The hosting proxy's network headers and operational logs must be included in the final privacy review.",
-          "The form is unavailable if delivery or rate-limit configuration is missing; it will show an error instead of claiming a submission succeeded.",
+          "The endpoint uses a configured Upstash rate-limit store and stores a keyed hash of a client network identifier for abuse prevention. The raw address is not included in the rate-limit key. A trusted hosting proxy, its network headers, and hosting operational logs must be included in the final privacy review. A hidden honeypot field is also used as a basic spam control.",
+          "The form is unavailable if delivery, origin, or rate-limit configuration is missing. A confirmation is shown only when the configured recipient mail server reports acceptance; this does not prove final inbox delivery or that staff reviewed the message.",
+          "If a connection fails after the mail server accepted a message, retrying may result in a duplicate. The website has no durable idempotency or submission-status store.",
         ],
       },
       {
         heading: "Contact and deletion",
         body: [
-          "A proposed privacy contact is jimonsales71@gmail.com. Confirm that it is monitored before relying on it. Requests to remove information from the recipient's mailbox must be handled through that mailbox and its provider.",
+          "The proposed privacy contact is jimonsales71@gmail.com; confirm the responsible operator and that this address is monitored before publication. Requests to remove information from the recipient's mailbox must be handled through the authorized mailbox and its provider.",
         ],
         links: [{ label: "Privacy Policy draft", href: "/legal/privacy-policy" }],
       },

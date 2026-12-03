@@ -1,6 +1,7 @@
 import nodemailer from "nodemailer";
 import { z } from "zod";
 import type { FeedbackSubmission } from "@/lib/feedback/schema";
+import type { FeedbackChannel } from "@/lib/feedback/rate-limit";
 
 const emailSchema = z.email();
 
@@ -11,8 +12,8 @@ export type FeedbackMailConfig = {
   user: string;
   password: string;
   from: string;
-  supportTo: string;
-  securityTo: string;
+  to: string;
+  channel: FeedbackChannel;
 };
 
 export type MailConfigResult =
@@ -25,17 +26,21 @@ function parseEmail(value: string | undefined): string | null {
   return parsed.success ? parsed.data : null;
 }
 
-export function getFeedbackMailConfig(): MailConfigResult {
+export function getFeedbackMailConfig(channel: FeedbackChannel = "feedback"): MailConfigResult {
   const host = process.env.SMTP_HOST?.trim();
   const user = process.env.SMTP_USER?.trim();
   const password = process.env.SMTP_PASSWORD;
   const from = parseEmail(process.env.FEEDBACK_FROM_EMAIL);
-  const supportTo = parseEmail(process.env.FEEDBACK_TO_EMAIL);
-  const securityTo = parseEmail(process.env.SECURITY_REPORT_TO_EMAIL);
+  const to = parseEmail(
+    channel === "security"
+      ? process.env.SECURITY_REPORT_TO_EMAIL
+      : process.env.FEEDBACK_TO_EMAIL,
+  );
   const portRaw = process.env.SMTP_PORT?.trim();
   const secureRaw = process.env.SMTP_SECURE?.trim().toLowerCase();
 
-  if (!host || !user || !password || !from || !supportTo || !securityTo || !portRaw || !secureRaw) {
+  if (!host || /[\u0000-\u001f\u007f]/.test(host) ||
+      !user || !password || !from || !to || !portRaw || !secureRaw) {
     return { state: "missing" };
   }
   if (!/^\d+$/.test(portRaw) || !["true", "false"].includes(secureRaw)) {
@@ -54,8 +59,8 @@ export function getFeedbackMailConfig(): MailConfigResult {
       user,
       password,
       from,
-      supportTo,
-      securityTo,
+      to,
+      channel,
     },
   };
 }
@@ -80,6 +85,7 @@ function formatEmailBody(submission: FeedbackSubmission): string {
 export async function sendFeedbackEmail(
   submission: FeedbackSubmission,
   config: FeedbackMailConfig,
+  reference: string,
 ): Promise<void> {
   const transporter = nodemailer.createTransport({
     host: config.host,
@@ -92,11 +98,19 @@ export async function sendFeedbackEmail(
     disableUrlAccess: true,
   });
 
-  await transporter.sendMail({
+  const result = await transporter.sendMail({
     from: config.from,
-    to: submission.category === "security_report" ? config.securityTo : config.supportTo,
+    to: config.to,
     replyTo: submission.replyEmail || undefined,
-    subject: `[Cyvora website] ${submission.category.replaceAll("_", " ")}: ${submission.subject}`,
-    text: formatEmailBody(submission),
+    subject: `[Cyvora ${config.channel} ${reference}] ${submission.subject}`,
+    text: `Reference: ${reference}\n\n${formatEmailBody(submission)}`,
   });
+  const accepted = result.accepted ?? [];
+  const rejected = result.rejected ?? [];
+  if (
+    !accepted.some((address) => address.toLowerCase() === config.to.toLowerCase()) ||
+    rejected.some((address) => address.toLowerCase() === config.to.toLowerCase())
+  ) {
+    throw new Error("The configured feedback recipient did not accept the message.");
+  }
 }

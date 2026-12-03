@@ -16,7 +16,7 @@ npm run dev
 
 Open `http://127.0.0.1:3000`. Keep `NEXT_PUBLIC_SITE_URL` blank for local
 development; the site then emits `noindex` metadata, disallows crawling, and
-omits the sitemap.
+returns an empty sitemap.
 
 ## Quality checks
 
@@ -25,6 +25,7 @@ npm run typecheck
 npm run lint
 npm test
 npm run build
+npm run e2e
 ```
 
 ## Product and publication boundaries
@@ -36,8 +37,14 @@ npm run build
   limits, invalid responses, and missing stable APKs remain unavailable states.
 - The feedback endpoint requires SMTP and Upstash Redis configuration. It
   stores no public feedback list, accepts no attachments, routes security
-  reports to a separate mailbox, and does not return success on a delivery or
-  rate-limit failure.
+  reports through a separate endpoint/mailbox, and returns a reference only
+  after the configured mail server accepts the message. Mailbox receipt is not
+  status tracking: the website has no feedback database, admin dashboard,
+  status transitions, or administrative audit log. See `DEPLOYMENT.md` for
+  the secure mailbox-operating requirements.
+- The private security-report workflow creates no public issue and makes no
+  response-time promise. Configure a restricted security mailbox before
+  inviting sensitive reports.
 - All legal policy routes are drafts. Do not configure Android sign-up using
   these drafts. Obtain qualified review and approve policy versions before
   publication or signup activation.

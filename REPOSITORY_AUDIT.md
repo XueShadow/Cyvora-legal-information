@@ -1,7 +1,7 @@
 # Cyvora Website Repository Audit
 
 Audit date: 2026-12-04
-Repository baseline: `main` at `62074dd30616be8f0ccabce0269705b61130f4fd`
+Website repository baseline: `main` at `afebe4c57a757f5fd4618426f2ca0df57cb2ca47`
 
 This report distinguishes source and local test evidence from hosted behavior.
 No Supabase project, GitHub release setting, Android signing secret, or
@@ -9,19 +9,15 @@ production service was changed or inspected with credentials.
 
 ## Repository structure
 
-- `android/`: untracked native Android project present in the worktree.
-- `supabase/`: migrations, RLS/grants, three Edge Functions, worker, and tests.
-- `laravel/`: separate server-rendered Super Admin panel; not a public user
-  website.
-- `docs/`: architecture, security, testing, auth, deployment, and readiness
-  reports, some of which are explicitly historical.
-- `.github/workflows/ci.yml`: backend, Edge Function type-check, Laravel, and
-  disposable local database CI. No website or Android release deployment.
-- No existing `website/` application, verified screenshot assets, public
-  consumer domain, or website hosting configuration was present.
+- This repository root is the standalone Next.js website. The related Android,
+  Supabase, Laravel, and `docs/` sources referenced below are in the adjacent
+  parent Cyvora worktree, not in this website repository.
+- `.github/workflows/ci.yml` in this repository now validates the website.
+  The parent repository's own backend CI is separate and is not changed here.
+- No production domain or website hosting configuration is present.
 - Worktree changes at audit time included an existing modification to
   `docs/SUPABASE_AUTH_CONFIGURATION.md`, plus the local Android and legal draft
-  directories. They are outside the website implementation scope.
+  directories in the parent worktree. They remain outside the website commit.
 
 ## Android source of truth
 
@@ -81,47 +77,107 @@ metadata do not establish that it is suitable for public distribution.
 - Scan inputs may be sent to configured AI and URL-reputation providers.
   Deployed provider selection, region, retention terms, and live credentials
   were not inspected.
-- Feedback has no existing general-purpose endpoint, table, or user-facing
-  workflow. The website must not reuse scam-report or incident APIs for
-  general feedback.
+- The standalone website now has separate email-only feedback and security
+  report endpoints. It does not reuse scam-report or incident APIs. There is
+  still no website database, dashboard, status store, or admin identity
+  integration.
 - Existing export and deletion requests create pending records; they do not
   themselves prove that an export was delivered or account data immediately
   deleted.
 
 ## Release, legal, and contact status
 
-- GitHub Releases API returned HTTP 403 from this environment and GitHub CLI
-  is not authenticated. No stable APK release or APK release asset could be
-  verified; the website must show a fail-closed/unavailable state when release
-  metadata is inaccessible.
-- No checksum or signing-certificate fingerprint for a public release was
-  verified. The local debug APK must not be presented as a trusted release.
+- The public `XueShadow/Cyvora` Releases page reported that there are no
+  releases. Therefore no published stable APK or release asset is available.
+
+| Requested release value | Verification result |
+|---|---|
+| Stable release status | No release is published on the public Cyvora Releases page |
+| APK release asset | None |
+| Application ID | Unavailable for a release; adjacent Android source config says `com.cyvora.app` |
+| Version name/code | Unavailable for a release; source config says `1.0.0` / `1` |
+| Minimum / target SDK | Unavailable for a release; source config says `26` / `36` |
+| APK size | Unavailable; no release APK exists |
+| SHA-256 | Unavailable; no release APK exists |
+| Signing-certificate fingerprint | Unavailable; no release APK exists |
+
+The local debug APK is not a public release and is not used as a fallback.
 - The operator supplied “individual developer” and Philippines as draft
   context and provided `jimonsales71@gmail.com` as a proposed privacy contact.
   Legal name/address, support contact, dedicated security contact, approved
   policy versions, and a public domain remain unconfirmed.
 - Local policy drafts were created before this site task. They are explicitly
-  drafts. No public consumer website or host was verified, and no policy has
-  legal approval.
+  drafts. No operator/controller identity, confirmed privacy/support/security
+  contact, effective date, or approved policy version is verified. No policy
+  has legal approval.
 - Official NPC materials were reviewed for the Data Privacy Act/IRR and data
   subject rights. Philippine consumer/cybercrime/e-commerce law applicability,
   children's rules, and final legal wording require qualified review. No
   compliance claim should be made.
 
-## Website implementation sequence
+## Website implementation and verification
 
-1. Establish a strict TypeScript Next.js App Router project and design system.
-2. Build the route inventory with evidence-based product, feature, support,
-   documentation, security, permissions, specification, and draft legal
-   content.
-3. Add a server-side GitHub Releases reader that excludes drafts/prereleases
-   from the stable APK card and fails closed on API errors or absent assets.
-4. Build site-wide client search and accessible navigation/FAQ.
-5. Add a validated feedback workflow without attachments or public feedback
-   lists; require server-only mail and durable rate-limit configuration and
-   report unconfigured services rather than claiming success.
-6. Add metadata, sitemap/robots behavior, docs, and tests. Run lint, type
-   checks, tests, production build, and browser route checks.
-7. Leave deployment, production email/rate-limit secrets, final legal approval,
-   and Android policy URL configuration to an explicitly authorized release
-   step.
+The website implementation in `website/` includes:
+
+- Responsive Next.js App Router pages for the product overview, application,
+  features, security, permissions, compatibility, specifications, releases,
+  support, documentation, FAQ, feedback, and legal drafts.
+- A TypeScript content registry, MDX help articles, accessible mobile
+  navigation, site search, FAQ filtering, metadata, canonical URL handling,
+  robots/sitemap behavior, and security response headers.
+- A GitHub Releases reader that validates release and APK URLs, excludes
+  drafts and prereleases from the stable card, and offers no download when the
+  API is unavailable or no stable APK asset is verified.
+- Separate Zod-validated email-only feedback and security-report routes with
+  bounded streaming JSON bodies, same-origin checks, independent Upstash
+  rate-limit buckets, a honeypot, strict category separation, and private
+  SMTP destinations. A reference is returned only after the configured mail
+  server accepts the recipient. No attachments or public issue/list exists.
+- There is no website database, established admin identity, or authorization
+  bridge to the adjacent Laravel/Supabase systems. No feedback migration,
+  admin dashboard, status transitions, or administrative audit log was added;
+  that path is documented as unavailable rather than replaced with a custom
+  admin login.
+- Feedback/security confirmation pages use session storage rather than
+  reference-bearing URLs. Retry errors warn that an uncertain SMTP outcome may
+  result in duplicate email.
+- Website security response headers now include frame denial, MIME sniffing
+  protection, referrer policy, permissions policy, COOP/CORP, and a cross-
+  domain policy restriction. CSP and HSTS remain host/deployment work.
+- `.github/workflows/ci.yml` runs dependency installation, typecheck, lint,
+  unit/route tests, production build, and production-browser integration/E2E.
+- `README.md` and `DEPLOYMENT.md` covering local setup, environment variables,
+  publication gates, and production verification.
+
+Verification performed after implementation:
+
+| Check | Result |
+|---|---|
+| `npm run typecheck` | Passed |
+| `npm run lint` | Passed |
+| `npm test` | Passed: 24 tests across 5 files |
+| `npm run build` | Passed; Next.js generated all static and dynamic routes |
+| `npm run e2e` | Passed: 4 Playwright tests against the production server |
+| Production route smoke check | Product, support, feedback, security-report, confirmation, and every legal draft route returned HTTP 200 |
+| Legal publication labels | Browser test confirmed every legal route is labeled draft and has no approved version/effective date |
+| Responsive browser check | No horizontal overflow at 390 px viewport on home, download, docs, FAQ, search, feedback |
+| Browser interactions | Mobile navigation opened; search and FAQ filtering worked; mocked feedback/security acceptance reached distinct private confirmation pages |
+| Feedback API behavior | Live production endpoints returned HTTP 503 without configured private delivery services; tests cover origin checks, strict schema/honeypot, streamed size cap, rate-limit failures, SMTP rejection, references, and separate security routing |
+| Release verification | Public Cyvora Releases page reported no releases; no stable APK asset or release signing metadata exists |
+| Publication metadata | With no configured origin, homepage and legal drafts are `noindex, nofollow`; robots disallows crawling and sitemap is empty |
+| Security headers | E2E observed all configured response headers, including frame denial, MIME sniffing protection, referrer/permissions policy, COOP/CORP, and cross-domain policy restriction |
+
+No production host, domain, SMTP account, Upstash instance, verified stable
+release, release checksum/signing fingerprint, or legal approval has been
+configured. The privacy and terms routes remain drafts. Entity/controller
+identity, confirmed support/security contacts, data-retention periods, child
+eligibility/guardian rules, policy effective dates, and approved policy
+versioning remain publication blockers. Signup must stay gated until approved
+HTTPS policy pages and their version identifiers are configured in Android.
+See [DEPLOYMENT.md](./DEPLOYMENT.md) for the remaining operator-controlled
+release gates and the email-only feedback limitations.
+
+The GitHub Actions workflow was added but has not yet been executed by GitHub.
+The equivalent local typecheck, lint, test, production build, and Playwright
+commands all passed. No live SMTP delivery, Upstash rate-limit call, production
+proxy, or deployed header configuration was tested.

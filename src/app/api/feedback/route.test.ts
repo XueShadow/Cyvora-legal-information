@@ -18,8 +18,8 @@ const configuredMail = {
     user: "sender",
     password: "not-a-real-password",
     from: "feedback@example.test",
-    supportTo: "support@example.test",
-    securityTo: "security@example.test",
+    to: "support@example.test",
+    channel: "feedback",
   },
 };
 
@@ -88,23 +88,59 @@ describe("POST /api/feedback", () => {
     expect(sendFeedbackEmail).not.toHaveBeenCalled();
   });
 
-  it("routes valid security reports through the configured mail service", async () => {
+  it("returns a reference only after ordinary feedback mail is accepted", async () => {
     getFeedbackMailConfig.mockReturnValue(configuredMail);
     checkFeedbackRateLimit.mockResolvedValue("allowed");
     sendFeedbackEmail.mockResolvedValue(undefined);
     const response = await POST(requestWith(JSON.stringify({
-      category: "security_report",
-      subject: "A security concern",
-      description: "This is a non-sensitive summary with enough detail.",
+      category: "suggestion",
+      subject: "A useful improvement",
+      description: "This is a non-sensitive product suggestion with enough detail.",
       replyEmail: "",
+      appVersion: "",
+      androidVersion: "",
+      deviceModel: "",
+      rating: null,
+      website: "",
     })));
 
     expect(response.status).toBe(200);
     expect(sendFeedbackEmail).toHaveBeenCalledWith(
-      expect.objectContaining({ category: "security_report" }),
+      expect.objectContaining({ category: "suggestion" }),
       configuredMail.config,
+      expect.stringMatching(/^CVR-[0-9A-F]{32}$/),
     );
-    expect(await response.json()).toEqual({ status: "submitted" });
+    expect(await response.json()).toMatchObject({
+      status: "submitted",
+      reference: expect.stringMatching(/^CVR-[0-9A-F]{32}$/),
+    });
+  });
+
+  it("does not accept security reports through the general feedback route", async () => {
+    getFeedbackMailConfig.mockReturnValue(configuredMail);
+    checkFeedbackRateLimit.mockResolvedValue("allowed");
+    const response = await POST(requestWith(JSON.stringify({
+      category: "security_report",
+      subject: "A security concern",
+      description: "This security report belongs in the separate private channel.",
+    })));
+
+    expect(response.status).toBe(400);
+    expect(sendFeedbackEmail).not.toHaveBeenCalled();
+  });
+
+  it("rejects honeypot submissions", async () => {
+    getFeedbackMailConfig.mockReturnValue(configuredMail);
+    checkFeedbackRateLimit.mockResolvedValue("allowed");
+    const response = await POST(requestWith(JSON.stringify({
+      category: "suggestion",
+      subject: "A useful improvement",
+      description: "This is a non-sensitive product suggestion with enough detail.",
+      website: "spam.example",
+    })));
+
+    expect(response.status).toBe(400);
+    expect(sendFeedbackEmail).not.toHaveBeenCalled();
   });
 
   it("does not return a success response when rate limiting is unavailable", async () => {
@@ -142,5 +178,25 @@ describe("POST /api/feedback", () => {
 
     expect(response.status).toBe(413);
     expect(checkFeedbackRateLimit).not.toHaveBeenCalled();
+  });
+
+  it("bounds the streamed body when content-length is absent", async () => {
+    getFeedbackMailConfig.mockReturnValue(configuredMail);
+    checkFeedbackRateLimit.mockResolvedValue("allowed");
+    const response = await POST(new Request("http://localhost/api/feedback", {
+      method: "POST",
+      headers: {
+        "content-type": "application/json",
+        origin: "http://localhost:3000",
+      },
+      body: JSON.stringify({
+        category: "suggestion",
+        subject: "A useful improvement",
+        description: "x".repeat(17_000),
+      }),
+    }));
+
+    expect(response.status).toBe(413);
+    expect(sendFeedbackEmail).not.toHaveBeenCalled();
   });
 });

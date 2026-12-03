@@ -28,7 +28,8 @@ export function PageContent({ page }: { page: SitePage }) {
           <aside className="draft-banner" role="note">
             <strong>Draft — not legally approved.</strong>{" "}
             Do not use this page as final policy or configure it for signup
-            consent. Review the open items before publication.
+            consent. No effective date or approved policy version has been
+            assigned. Review the open items before publication.
           </aside>
         ) : null}
 

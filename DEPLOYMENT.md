@@ -8,7 +8,8 @@ completes the release checks below.
 ## Hosting requirements
 
 Use a Node.js host compatible with Next.js 16 App Router, server-side route
-handlers, and incremental revalidation. Build and run from `website/`:
+handlers, and incremental revalidation. Build and run from this repository's
+root:
 
 ```powershell
 npm ci
@@ -30,21 +31,63 @@ Keep server-only credentials in the host's secret manager. Never use a
    API needs it. Never fall back to a local/debug APK.
 4. Configure and test SMTP (`SMTP_HOST`, `SMTP_PORT`, `SMTP_SECURE`,
    `SMTP_USER`, `SMTP_PASSWORD`, `FEEDBACK_FROM_EMAIL`, and
-   `FEEDBACK_TO_EMAIL`) and a distinct `SECURITY_REPORT_TO_EMAIL`.
-5. Configure Upstash REST (`UPSTASH_REDIS_REST_URL`,
+   `FEEDBACK_TO_EMAIL`) and a distinct `SECURITY_REPORT_TO_EMAIL`. The SMTP
+   recipient must explicitly accept the message before the site shows a
+   reference; this is not proof of final inbox delivery.
+5. Restrict the security mailbox to authorized reviewers, enforce MFA and
+   least privilege through the mail provider, verify monitoring and retention,
+   and confirm the mailbox is not a shared/public distribution list. The
+   website has no separate admin identity, dashboard, or access-control layer.
+6. Configure Upstash REST (`UPSTASH_REDIS_REST_URL`,
    `UPSTASH_REDIS_REST_TOKEN`) and verify rate limiting under the selected
    hosting provider.
-6. Configure a trusted proxy that strips and replaces forwarded client-IP
+7. Configure a trusted proxy that strips and replaces forwarded client-IP
    headers. The feedback endpoint uses the rightmost valid address in
    `X-Forwarded-For` (or `X-Real-IP`) only to derive a keyed rate-limit
    identifier; it does not persist the raw address. The endpoint also checks
    the request Origin against `NEXT_PUBLIC_SITE_URL`. Verify the provider's
    header behavior before enabling feedback.
-7. Confirm public privacy/support/security contact values and that each inbox
+8. Confirm public privacy/support/security contact values and that each inbox
    is actively monitored.
-8. Obtain qualified Philippine legal review for all draft policies and approve
+9. Obtain qualified Philippine legal review for all draft policies and approve
    final versions. Only then consider updating the Android signup policy URLs
    and version identifiers.
+
+## Feedback and security-report limits
+
+- Feedback is emailed only; this project has no persistent submission store,
+  admin-only dashboard, ticket lookup, status tracking, or audit trail for
+  administrative changes. No website database migration is included because
+  this repository has no established database/admin identity integration.
+- The requested statuses (`NEW`, `UNDER_REVIEW`, `IN_PROGRESS`, `RESOLVED`,
+  `CLOSED`) are not persisted or tracked by this email-only workflow.
+- Do not add a custom admin password/login to compensate. If a durable
+  workflow is later required, first select an established identity provider
+  and database, define role separation/RLS, private security-report storage,
+  retention/deletion, and immutable administrative audit events, then review
+  and apply a migration in the owning system.
+- The current forms assign a random reference per request, preserve form input
+  on errors, and allow explicit retry. If a network failure happens after the
+  recipient mail server accepted the message, retrying may produce a duplicate;
+  no durable idempotency record exists.
+- Security submissions use the separate `SECURITY_REPORT_TO_EMAIL` address
+  and rate-limit bucket. Only enable the channel after restricted access,
+  monitoring, retention, and incident-handling procedures are configured
+  externally. No vulnerability-report status or response-time promise is made.
+- A hidden honeypot and fail-closed Upstash rate limiting provide basic abuse
+  controls. No CAPTCHA or automated malware scanning is configured; do not
+  accept attachments.
+
+## Security headers and transport
+
+- The application sets `X-Content-Type-Options`, `X-Frame-Options`,
+  `Referrer-Policy`, `Permissions-Policy`, `Cross-Origin-Opener-Policy`,
+  `Cross-Origin-Resource-Policy`, and `X-Permitted-Cross-Domain-Policies`.
+- The app does not set `Content-Security-Policy` or
+  `Strict-Transport-Security`. Configure HTTPS and HSTS at the selected
+  trusted edge after domain/subdomain readiness is confirmed. Design and test a
+  nonce-compatible CSP for Next.js before production; do not add a blanket
+  inline-script exception as a substitute.
 
 ## Secrets and public values
 
@@ -66,15 +109,18 @@ into that file or commit `.env.local`.
 
 - Confirm the canonical host redirects HTTP to HTTPS and serves the expected
   `robots.txt` and `sitemap.xml`.
+- Verify deployed security headers, TLS, and the reviewed CSP/HSTS policy at the
+  selected host. Do not infer this from local response headers.
 - Check that draft legal pages remain `noindex` and are clearly labeled.
 - Verify an inaccessible/rate-limited GitHub API response leaves download
   buttons unavailable; confirm a prerelease is never described as stable.
 - Verify an APK link points to a GitHub release asset under the expected
   repository. Publish checksums and signing fingerprints only after they are
   generated from and matched against the release artifact.
-- Submit a harmless test suggestion and confirm delivery, rate-limit behavior,
-  safe logs, and no public feedback record. Test the security mailbox routing
-  using non-sensitive test content.
+- Submit harmless test messages and verify recipient acceptance, separate
+  mailbox routing, reference behavior, rate limits, safe logs, and the absence
+  of public submission records. Never use a real vulnerability report as a
+  test.
 - Re-test the feedback endpoint with missing SMTP or Redis and confirm it
   returns an error, never a success-shaped response.
 - Recheck privacy copy, security disclosure contact, legal approval, Android

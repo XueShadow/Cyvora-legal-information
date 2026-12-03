@@ -15,7 +15,7 @@ export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
 export default function FeedbackPage() {
-  const mailReady = getFeedbackMailConfig().state === "configured";
+  const mailReady = getFeedbackMailConfig("feedback").state === "configured";
   const rateLimitReady = isFeedbackRateLimitConfigured();
   const originReady = getSiteOrigin() !== null;
   const deliveryReady = mailReady && rateLimitReady && originReady;
@@ -51,6 +51,7 @@ export default function FeedbackPage() {
               <li>Leave optional device information blank if you are unsure.</li>
             </ul>
             <Link className="text-link" href="/support">Visit support resources →</Link>
+            <Link className="text-link" href="/security/report">Report a security concern privately →</Link>
             <Link className="text-link" href="/feedback/privacy">Read feedback privacy notice →</Link>
           </aside>
         </div>

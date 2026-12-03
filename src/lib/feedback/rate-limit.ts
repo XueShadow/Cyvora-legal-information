@@ -5,6 +5,7 @@ import { Redis } from "@upstash/redis";
 import { z } from "zod";
 
 type RateLimitResult = "allowed" | "limited" | "unavailable";
+export type FeedbackChannel = "feedback" | "security";
 
 const redisConfigSchema = z.object({
   url: z.string().url(),
@@ -26,7 +27,10 @@ function resolveClientAddress(request: Request): string | null {
   return candidate;
 }
 
-export async function checkFeedbackRateLimit(request: Request): Promise<RateLimitResult> {
+export async function checkFeedbackRateLimit(
+  request: Request,
+  channel: FeedbackChannel = "feedback",
+): Promise<RateLimitResult> {
   const config = redisConfigSchema.safeParse({
     url: process.env.UPSTASH_REDIS_REST_URL,
     token: process.env.UPSTASH_REDIS_REST_TOKEN,
@@ -38,7 +42,7 @@ export async function checkFeedbackRateLimit(request: Request): Promise<RateLimi
   const limiter = new Ratelimit({
     redis: new Redis(config.data),
     limiter: Ratelimit.slidingWindow(5, "1 h"),
-    prefix: "cyvora:website-feedback",
+    prefix: `cyvora:website-${channel}`,
     analytics: false,
   });
 
