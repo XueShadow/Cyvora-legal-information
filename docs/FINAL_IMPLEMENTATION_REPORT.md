@@ -4,7 +4,7 @@
 
 - Repository: `XueShadow/Cyvora-legal-information`
 - Starting implementation commit: `14e3303`
-- Final implementation commit: `d199d4c`
+- Final implementation commit: `80d3e57`
 - Supabase target: `srpbpmbnfqkpaqijycqw`
 - Dashboard: https://supabase.com/dashboard/project/srpbpmbnfqkpaqijycqw
 
