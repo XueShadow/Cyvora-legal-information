@@ -25,6 +25,9 @@ npm run start
 - Enable `HSTS_ENABLED=true` only after domain and HTTPS readiness.
 - Configure GitHub repository/token access; never expose the token to the browser.
 - Configure separate `DATABASE_URL` and `DATABASE_WORKER_URL` login identities.
+- `DATABASE_WORKER_URL` is mandatory for the retry worker; `DATABASE_URL` is never
+  used as a fallback.
+- `DATABASE_WORKER_SSL=true` is mandatory for worker PostgreSQL connections.
 - Provision both login identities outside source control and use only
   `cyvora_website_app_login`/`cyvora_website_worker_login` role inheritance.
 - Set `DATABASE_SSL=true` and `DATABASE_WORKER_SSL=true` for verified TLS.

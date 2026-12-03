@@ -48,6 +48,7 @@ export function getDatabasePool(): Pool | null {
 export async function checkNotificationWorkerHealth(): Promise<boolean> {
   const url = process.env.DATABASE_WORKER_URL?.trim();
   if (!url) return false;
+  if (process.env.DATABASE_WORKER_SSL !== "true") return false;
   try {
     const parsed = new URL(url);
     if (!["postgres:", "postgresql:"].includes(parsed.protocol)) return false;
@@ -62,9 +63,7 @@ export async function checkNotificationWorkerHealth(): Promise<boolean> {
       connectionTimeoutMillis: 5_000,
       idleTimeoutMillis: 30_000,
       max: 2,
-      ssl: process.env.DATABASE_WORKER_SSL === "true"
-        ? { rejectUnauthorized: true }
-        : undefined,
+      ssl: { rejectUnauthorized: true },
       statement_timeout: 5_000,
     });
   }

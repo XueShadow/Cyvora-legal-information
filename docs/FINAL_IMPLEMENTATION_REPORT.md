@@ -51,6 +51,20 @@ Migration applied:
 
 Remote ledger includes migration version `20261203192053`.
 
+Migration applied:
+`202612040004_worker_role_inheritance.sql`.
+
+Remote ledger includes migration version `20261203195504`.
+
+Remote privilege verification:
+- App login shell can persist feedback and security reports, cannot claim
+  notifications, and has no direct security-table SELECT.
+- Worker login shell can claim and update notifications, cannot persist
+  feedback or security reports, and has no direct security-table SELECT.
+- `anon` and `authenticated` cannot SELECT private website feedback or security
+  tables.
+- Synthetic rows and notification records used in rollback tests are zero.
+
 The role `cyvora_website_runtime` is NOLOGIN, NOSUPERUSER,
 NOBYPASSRLS, and has no direct table privileges. Execute grants are limited
 to the four `cyvora_*` functions. `anon` and `authenticated` direct SELECT

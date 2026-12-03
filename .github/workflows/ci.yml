@@ -64,9 +64,11 @@ jobs:
           psql -h localhost -U postgres -d cyvora_test -v ON_ERROR_STOP=1 -f supabase/migrations/20261203183328_public_website_submissions.sql
           psql -h localhost -U postgres -d cyvora_test -v ON_ERROR_STOP=1 -f supabase/migrations/202612040002_website_submission_privileges.sql
           psql -h localhost -U postgres -d cyvora_test -v ON_ERROR_STOP=1 -f supabase/migrations/202612040003_notification_terminal_and_worker_role.sql
+          psql -h localhost -U postgres -d cyvora_test -v ON_ERROR_STOP=1 -f supabase/migrations/202612040004_worker_role_inheritance.sql
           psql -h localhost -U postgres -d cyvora_test -v ON_ERROR_STOP=1 -f supabase/migrations/20261203183328_public_website_submissions.sql
           psql -h localhost -U postgres -d cyvora_test -v ON_ERROR_STOP=1 -f supabase/migrations/202612040002_website_submission_privileges.sql
           psql -h localhost -U postgres -d cyvora_test -v ON_ERROR_STOP=1 -f supabase/migrations/202612040003_notification_terminal_and_worker_role.sql
+          psql -h localhost -U postgres -d cyvora_test -v ON_ERROR_STOP=1 -f supabase/migrations/202612040004_worker_role_inheritance.sql
           psql -h localhost -U postgres -d cyvora_test -v ON_ERROR_STOP=1 -c "select c.relname, c.relrowsecurity from pg_class c join pg_namespace n on n.oid=c.relnamespace where n.nspname='public' and c.relname like 'website_%' order by c.relname;"
           if psql -h localhost -U postgres -d cyvora_test -tAc "set role anon; select 1 from public.website_feedback_submissions limit 1;" >/dev/null 2>&1; then
             echo "anon unexpectedly read website feedback"
@@ -80,6 +82,9 @@ jobs:
           else
             echo "authenticated security report read denied"
           fi
+          psql -h localhost -U postgres -d cyvora_test -v ON_ERROR_STOP=1 -c "select rolname, rolinherit, rolcanlogin from pg_roles where rolname in ('cyvora_website_app_login','cyvora_website_worker_login','cyvora_website_notification_worker');"
+          psql -h localhost -U postgres -d cyvora_test -v ON_ERROR_STOP=1 -c "select m.rolname member_role, r.rolname granted_role from pg_auth_members am join pg_roles r on r.oid=am.member join pg_roles m on m.oid=am.roleid where r.rolname like 'cyvora_website_%' order by r.rolname;"
+          psql -h localhost -U postgres -d cyvora_test -v ON_ERROR_STOP=1 -c "do \$\$ begin if has_function_privilege('cyvora_website_app_login','public.cyvora_claim_notifications(integer)','EXECUTE') then raise exception 'app role can claim notifications'; end if; if not has_function_privilege('cyvora_website_app_login','public.cyvora_persist_feedback(uuid,character varying,character varying,character varying,character varying,character varying,character varying,character varying,character varying,character varying,smallint)','EXECUTE') then raise exception 'app role cannot persist feedback'; end if; if not has_function_privilege('cyvora_website_app_login','public.cyvora_persist_security_report(uuid,character varying,character varying,character varying,character varying,character varying,character varying,character varying,character varying)','EXECUTE') then raise exception 'app role cannot persist security reports'; end if; if not has_function_privilege('cyvora_website_worker_login','public.cyvora_claim_notifications(integer)','EXECUTE') then raise exception 'worker role cannot claim notifications'; end if; if has_function_privilege('cyvora_website_worker_login','public.cyvora_persist_feedback(uuid,character varying,character varying,character varying,character varying,character varying,character varying,character varying,character varying,character varying,smallint)','EXECUTE') then raise exception 'worker role can persist feedback'; end if; if has_function_privilege('cyvora_website_worker_login','public.cyvora_persist_security_report(uuid,character varying,character varying,character varying,character varying,character varying,character varying,character varying,character varying)','EXECUTE') then raise exception 'worker role can persist security reports'; end if; end \$\$;"
 
       - name: Dependency security audit
         run: npm run audit:dependencies

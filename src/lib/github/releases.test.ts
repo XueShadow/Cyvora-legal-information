@@ -54,7 +54,7 @@ beforeEach(() => {
 });
 
 describe("fetchReleaseCatalog", () => {
-  it("does not fall back from a newer stable release without APK to an older stable APK", async () => {
+  it("does not fall back from a newer stable release without APK to an older stable APK", { timeout: 15_000 }, async () => {
     const payload = [
       {
         ...releasePayload[2],

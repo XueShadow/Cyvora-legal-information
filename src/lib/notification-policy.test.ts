@@ -3,6 +3,7 @@ import {
   missingRecipientError,
   safeNotificationErrorCode,
   shouldTerminalFailure,
+  validateWorkerDatabaseConfig,
 } from "@/lib/notification-policy";
 
 describe("notification policy", () => {
@@ -20,5 +21,21 @@ describe("notification policy", () => {
   it("distinguishes missing feedback and security recipients", () => {
     expect(missingRecipientError("feedback")).toBe("MISSING_FEEDBACK_RECIPIENT");
     expect(missingRecipientError("security")).toBe("MISSING_SECURITY_RECIPIENT");
+  });
+
+  it("requires a dedicated worker URL and TLS", () => {
+    expect(validateWorkerDatabaseConfig(undefined, "true")).toBe("missing");
+    expect(validateWorkerDatabaseConfig(
+      "postgresql://cyvora_website_worker_login:secret@localhost/cyvora",
+      "false",
+    )).toBe("invalid");
+    expect(validateWorkerDatabaseConfig(
+      "postgresql://postgres:secret@localhost/cyvora",
+      "true",
+    )).toBe("invalid");
+    expect(validateWorkerDatabaseConfig(
+      "postgresql://cyvora_website_worker_login:secret@localhost/cyvora",
+      "true",
+    )).toBe("configured");
   });
 });

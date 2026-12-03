@@ -33,3 +33,22 @@ export function missingRecipientError(channel: "feedback" | "security"): string 
     ? "MISSING_SECURITY_RECIPIENT"
     : "MISSING_FEEDBACK_RECIPIENT";
 }
+
+export function validateWorkerDatabaseConfig(
+  databaseWorkerUrl: string | undefined,
+  databaseWorkerSsl: string | undefined,
+): "configured" | "missing" | "invalid" {
+  if (!databaseWorkerUrl?.trim()) return "missing";
+  if (databaseWorkerSsl !== "true") return "invalid";
+  try {
+    const parsed = new URL(databaseWorkerUrl);
+    if (!["postgres:", "postgresql:"].includes(parsed.protocol)) return "invalid";
+    if (!parsed.hostname || !parsed.username || !parsed.password) return "invalid";
+    if (["postgres", "supabase_admin", "service_role"].includes(parsed.username)) {
+      return "invalid";
+    }
+    return "configured";
+  } catch {
+    return "invalid";
+  }
+}

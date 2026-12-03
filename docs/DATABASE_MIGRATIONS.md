@@ -28,6 +28,7 @@ Canonical local files:
 - `supabase/migrations/20261203183328_public_website_submissions.sql`
 - `supabase/migrations/202612040002_website_submission_privileges.sql`
 - `supabase/migrations/202612040003_notification_terminal_and_worker_role.sql`
+- `supabase/migrations/202612040004_worker_role_inheritance.sql`
 
 Apply the third file once, after approval. It adds terminal notification state
 and a separate NOLOGIN notification-worker role. It does not create a login
@@ -36,6 +37,16 @@ identity or password.
 Remote verification: the third migration is recorded at ledger version
 `20261203192053`. Rollback-only synthetic persistence, duplicate, and terminal
 failure checks passed without leaving test rows.
+
+The fourth migration changes only role inheritance and grants; it is pending
+remote approval and should not be applied until the exact project is verified
+and a backup/recovery check is complete.
+
+Remote reconciliation status:
+- Ledger version `20261203195504` records migration
+  `202612040004_worker_role_inheritance`.
+- This migration is applied and verified; all application/worker shell roles
+  are NOLOGIN, INHERIT, NOSUPERUSER, NOBYPASSRLS.
 
 ```powershell
 npm run validate:migrations

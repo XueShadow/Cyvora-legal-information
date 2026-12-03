@@ -1,7 +1,7 @@
 import nodemailer from "nodemailer";
 import pg from "pg";
 
-const databaseUrl = process.env.DATABASE_WORKER_URL?.trim() || process.env.DATABASE_URL?.trim();
+const databaseUrl = process.env.DATABASE_WORKER_URL?.trim();
 if (!databaseUrl) {
   console.error("DATABASE_WORKER_URL is not configured.");
   process.exit(2);
@@ -12,6 +12,10 @@ try {
   if (["postgres", "supabase_admin", "service_role"].includes(parsed.username)) throw new Error("Privileged");
 } catch {
   console.error("DATABASE_WORKER_URL is invalid or uses a privileged identity.");
+  process.exit(2);
+}
+if (process.env.DATABASE_WORKER_SSL !== "true") {
+  console.error("DATABASE_WORKER_SSL must be true.");
   process.exit(2);
 }
 const required = [
@@ -28,9 +32,7 @@ const pool = new pg.Pool({
   connectionString: databaseUrl,
   connectionTimeoutMillis: 5000,
   statement_timeout: 5000,
-  ssl: (process.env.DATABASE_WORKER_SSL || process.env.DATABASE_SSL) === "true"
-    ? { rejectUnauthorized: true }
-    : undefined,
+  ssl: { rejectUnauthorized: true },
 });
 const transporter = nodemailer.createTransport({
   host: process.env.SMTP_HOST.trim(),
@@ -64,6 +66,20 @@ function safeErrorCode(error) {
 }
 
 try {
+  const privilegeResult = await pool.query(
+    `SELECT
+       has_function_privilege(current_user, 'public.cyvora_claim_notifications(integer)', 'EXECUTE') AS can_claim,
+       has_function_privilege(current_user, 'public.cyvora_update_notification(character varying,character varying,character varying)', 'EXECUTE') AS can_update,
+       has_function_privilege(current_user, 'public.cyvora_persist_feedback(uuid,character varying,character varying,character varying,character varying,character varying,character varying,character varying,character varying,character varying,smallint)', 'EXECUTE') AS can_persist_feedback,
+       has_function_privilege(current_user, 'public.cyvora_persist_security_report(uuid,character varying,character varying,character varying,character varying,character varying,character varying,character varying,character varying)', 'EXECUTE') AS can_persist_security`
+  );
+  const privileges = privilegeResult.rows[0];
+  if (!privileges?.can_claim || !privileges?.can_update ||
+      privileges?.can_persist_feedback || privileges?.can_persist_security) {
+    console.error("Notification worker database privileges are incorrect.");
+    process.exit(2);
+  }
+
   const result = await pool.query(
     `SELECT notification_id, channel, public_reference, subject,
             reply_email, feedback_description
