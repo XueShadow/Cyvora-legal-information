@@ -80,6 +80,50 @@ describe("sendFeedbackEmail", () => {
       "did not accept the message",
     );
   });
+
+  it("fails safely on SMTP authentication errors", async () => {
+    sendMail.mockRejectedValue(new Error("EAUTH"));
+    await expect(sendFeedbackEmail({
+      category: "suggestion",
+      subject: "A small idea",
+      description: "This is a valid feedback description.",
+    }, feedbackConfig, "CVR-0123456789ABCDEF0123456789ABCDEF")).rejects.toThrow("EAUTH");
+  });
+
+  it("fails safely on SMTP timeout and partial acceptance", async () => {
+    sendMail.mockRejectedValue(new Error("ETIMEDOUT"));
+    await expect(sendFeedbackEmail({
+      category: "suggestion",
+      subject: "A small idea",
+      description: "This is a valid feedback description.",
+    }, feedbackConfig, "CVR-0123456789ABCDEF0123456789ABCDEF")).rejects.toThrow("ETIMEDOUT");
+
+    sendMail.mockResolvedValue({ accepted: [], rejected: [] });
+    await expect(sendFeedbackEmail({
+      category: "suggestion",
+      subject: "A small idea",
+      description: "This is a valid feedback description.",
+    }, feedbackConfig, "CVR-0123456789ABCDEF0123456789ABCDEF")).rejects.toThrow(
+      "did not accept",
+    );
+  });
+
+  it("configures transport timeouts and TLS 1.2", async () => {
+    sendMail.mockResolvedValue({ accepted: ["support@example.test"], rejected: [] });
+    await sendFeedbackEmail({
+      category: "suggestion",
+      subject: "A small idea",
+      description: "This is a valid feedback description.",
+    }, feedbackConfig, "CVR-0123456789ABCDEF0123456789ABCDEF");
+    expect(createTransport).toHaveBeenCalledWith(expect.objectContaining({
+      connectionTimeout: 10_000,
+      greetingTimeout: 10_000,
+      socketTimeout: 20_000,
+      tls: { minVersion: "TLSv1.2" },
+      disableFileAccess: true,
+      disableUrlAccess: true,
+    }));
+  });
 });
 
 describe("getFeedbackMailConfig", () => {

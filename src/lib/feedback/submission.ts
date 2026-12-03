@@ -4,7 +4,7 @@ import { z } from "zod";
 import { getFeedbackMailConfig, sendFeedbackEmail } from "@/lib/feedback/mail";
 import { checkFeedbackRateLimit } from "@/lib/feedback/rate-limit";
 import type { FeedbackSubmission } from "@/lib/feedback/schema";
-import { getSiteOrigin } from "@/lib/site-config";
+import { isRequestOriginAllowed } from "@/lib/site-config";
 import {
   getDatabaseConfig,
   persistSubmission,
@@ -81,16 +81,11 @@ export async function processFeedbackSubmission(
     return jsonResponse({ error: "Send feedback as JSON." }, 415);
   }
 
-  const expectedOrigin = getSiteOrigin();
   const requestOrigin = request.headers.get("origin");
-  if (!expectedOrigin || !requestOrigin) {
+  if (!requestOrigin) {
     return jsonResponse({ error: "Feedback is unavailable without a verified website origin." }, 503);
   }
-  try {
-    if (new URL(requestOrigin).origin !== expectedOrigin) {
-      return jsonResponse({ error: "This feedback request was not accepted." }, 403);
-    }
-  } catch {
+  if (!isRequestOriginAllowed(requestOrigin)) {
     return jsonResponse({ error: "This feedback request was not accepted." }, 403);
   }
 

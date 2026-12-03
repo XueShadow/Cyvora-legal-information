@@ -32,7 +32,9 @@ npm run start
   `cyvora_website_app_login`/`cyvora_website_worker_login` role inheritance.
 - Set `DATABASE_SSL=true` and `DATABASE_WORKER_SSL=true` for verified TLS.
 - Configure a scheduled notification worker and set
-  `NOTIFICATION_WORKER_READY=true` only after the worker role is executable.
+  `NOTIFICATION_WORKER_SCHEDULER=true` only after the scheduler is verified.
+- Configure `NOTIFICATION_WORKER_HEARTBEAT_MAX_AGE_MINUTES` and verify the worker
+  record is refreshed by each successful run.
 
 ## Monitoring and smoke tests
 

@@ -12,6 +12,7 @@ const required = [
   "CREATE TABLE IF NOT EXISTS public.website_security_reports",
   "CREATE TABLE IF NOT EXISTS public.website_submission_notifications",
   "cyvora_website_notification_worker",
+  "cyvora_record_worker_heartbeat",
 ];
 
 const combined = (await Promise.all(files.map((file) => readFile(`${directory}/${file}`, "utf8")))).join("\n");

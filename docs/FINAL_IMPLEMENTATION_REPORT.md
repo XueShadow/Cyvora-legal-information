@@ -56,6 +56,14 @@ Migration applied:
 
 Remote ledger includes migration version `20261203195504`.
 
+Migration applied:
+`202612040005_worker_observability.sql`.
+
+The remote ledger also contains migration name
+`202612040005_worker_observability` under ledger versions
+`20261203201528` and `20261203202105`. The schema is present once and the
+SQL is idempotent; no migration history repair was performed.
+
 Remote privilege verification:
 - App login shell can persist feedback and security reports, cannot claim
   notifications, and has no direct security-table SELECT.
@@ -78,7 +86,7 @@ were zero after rollback.
 
 - 43 Vitest tests passed across 9 test files at the final implementation
   checkpoint.
-- 49 Vitest tests passed across 10 test files after the health/worker update.
+- 52 Vitest tests passed across 10 test files after the health/worker update.
 - Production build passed.
 - 4 Playwright tests passed against the production server.
 - Migration validation passed for three canonical files.

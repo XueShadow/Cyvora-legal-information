@@ -21,13 +21,32 @@ const publicUrlSchema = z
 
 export function getSiteOrigin(): string | null {
   const configured = process.env.NEXT_PUBLIC_SITE_URL?.trim();
-  if (!configured) return null;
+  if (!configured) {
+    return process.env.NODE_ENV === "development"
+      ? "http://localhost:3000"
+      : null;
+  }
 
   const parsed = publicUrlSchema.safeParse(configured);
   if (!parsed.success) {
     throw new Error("NEXT_PUBLIC_SITE_URL is invalid; configure an HTTPS site origin.");
   }
   return parsed.data;
+}
+
+export function isRequestOriginAllowed(requestOrigin: string | null): boolean {
+  const expectedOrigin = getSiteOrigin();
+  if (!expectedOrigin || !requestOrigin) return false;
+  try {
+    const origin = new URL(requestOrigin).origin;
+    if (origin === expectedOrigin) return true;
+    if (process.env.NODE_ENV === "development") {
+      return ["http://127.0.0.1:3000", "http://localhost:3000"].includes(origin);
+    }
+    return false;
+  } catch {
+    return false;
+  }
 }
 
 export function getCanonicalUrl(path: string): string | undefined {

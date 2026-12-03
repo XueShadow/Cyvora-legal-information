@@ -1,5 +1,10 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { createPageMetadata, getCanonicalUrl, getSiteOrigin } from "@/lib/site-config";
+import {
+  createPageMetadata,
+  getCanonicalUrl,
+  getSiteOrigin,
+  isRequestOriginAllowed,
+} from "@/lib/site-config";
 
 afterEach(() => {
   vi.unstubAllEnvs();
@@ -29,5 +34,19 @@ describe("site metadata configuration", () => {
     vi.stubEnv("NEXT_PUBLIC_SITE_URL", "https://cyvora.example/site");
 
     expect(() => getSiteOrigin()).toThrow("NEXT_PUBLIC_SITE_URL is invalid");
+  });
+
+  it("allows only localhost loopback origins in development", () => {
+    vi.stubEnv("NODE_ENV", "development");
+    vi.stubEnv("NEXT_PUBLIC_SITE_URL", "");
+    expect(isRequestOriginAllowed("http://localhost:3000")).toBe(true);
+    expect(isRequestOriginAllowed("http://127.0.0.1:3000")).toBe(true);
+    expect(isRequestOriginAllowed("https://evil.example")).toBe(false);
+  });
+
+  it("rejects loopback origins outside development", () => {
+    vi.stubEnv("NODE_ENV", "production");
+    vi.stubEnv("NEXT_PUBLIC_SITE_URL", "https://cyvora.example");
+    expect(isRequestOriginAllowed("http://localhost:3000")).toBe(false);
   });
 });

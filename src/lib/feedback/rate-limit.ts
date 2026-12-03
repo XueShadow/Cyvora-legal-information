@@ -50,7 +50,11 @@ export async function checkRedisConnectivity(): Promise<boolean> {
 }
 
 export function resolveClientAddress(request: Request): string | null {
-  if (process.env.TRUSTED_PROXY !== "true") return null;
+  if (process.env.TRUSTED_PROXY !== "true") {
+    return process.env.NODE_ENV === "development"
+      ? "127.0.0.1"
+      : null;
+  }
 
   const rawHops = process.env.TRUSTED_PROXY_HOPS?.trim() || "1";
   if (!/^\d+$/.test(rawHops)) return null;

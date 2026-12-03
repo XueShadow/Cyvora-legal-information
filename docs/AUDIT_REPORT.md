@@ -1,7 +1,7 @@
 # Public Website Audit Report
 
 Starting commit: `9fa0766c65ab056137191088503912385d7e5d08`
-Latest implementation commit: `d199d4c`
+Latest implementation commit: pending final commit
 Audit date: 2026-12-04
 
 ## Existing functionality
@@ -36,14 +36,16 @@ Audit date: 2026-12-04
 ## External blockers
 - No database, SMTP, Redis, GitHub token, domain, TLS, or legal credentials
   can be configured by source code alone.
-- No migration or remote database operation was performed.
+- No live database login credentials or staging deployment were operated.
+- Migration SQL was applied only after explicit Supabase approval and remains
+  recorded in the remote migration ledger.
 - No live production deployment or notification delivery was verified.
 - Remote Supabase migrations are applied and catalog-verified, including
   terminal notification state and separate worker/runtime role shells.
 
 ## Verification evidence
 
-- 49 Vitest tests passed across 10 test files.
+- 52 Vitest tests passed across 10 test files.
 - 4 Playwright tests passed against the production server.
 - TypeScript, ESLint, production build, migration validation, dependency audit,
   secret scan, and legal publication gate passed.

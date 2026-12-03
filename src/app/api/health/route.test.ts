@@ -5,11 +5,13 @@ const checkDatabaseHealth = vi.hoisted(() => vi.fn());
 const checkRedisConnectivity = vi.hoisted(() => vi.fn());
 const getFeedbackMailConfig = vi.hoisted(() => vi.fn());
 const checkNotificationWorkerHealth = vi.hoisted(() => vi.fn());
+const checkWorkerObservability = vi.hoisted(() => vi.fn());
 
 vi.mock("@/lib/database", () => ({
   getDatabaseConfig,
   checkDatabaseHealth,
   checkNotificationWorkerHealth,
+  checkWorkerObservability,
 }));
 vi.mock("@/lib/feedback/rate-limit", () => ({ checkRedisConnectivity }));
 vi.mock("@/lib/feedback/mail", () => ({ getFeedbackMailConfig }));
@@ -25,6 +27,7 @@ beforeEach(() => {
   getDatabaseConfig.mockReturnValue({ state: "missing" });
   checkRedisConnectivity.mockResolvedValue(false);
   checkNotificationWorkerHealth.mockResolvedValue(false);
+  checkWorkerObservability.mockResolvedValue({ state: "unavailable", terminalFailures: 0 });
   getFeedbackMailConfig.mockImplementation((channel: "feedback" | "security") =>
     channel === "feedback"
       ? { state: "missing" }
@@ -73,7 +76,11 @@ describe("GET /api/health", () => {
     expect(await response.json()).toMatchObject({
       status: "degraded",
       checks: {
-        notificationWorker: "unconfigured",
+        notificationWorker: {
+          database: "unconfigured",
+          scheduler: "unconfigured",
+          heartbeat: "unavailable",
+        },
       },
     });
   });
@@ -87,6 +94,8 @@ describe("GET /api/health", () => {
     checkRedisConnectivity.mockResolvedValue(true);
     getFeedbackMailConfig.mockImplementation(() => ({ state: "configured" }));
     checkNotificationWorkerHealth.mockResolvedValue(true);
+    checkWorkerObservability.mockResolvedValue({ state: "ready", terminalFailures: 0 });
+    vi.stubEnv("NOTIFICATION_WORKER_SCHEDULER", "true");
 
     const response = await GET();
     expect(response.status).toBe(200);
@@ -96,7 +105,12 @@ describe("GET /api/health", () => {
         website: "ready",
         database: "ready",
         redis: "ready",
-        notificationWorker: "ready",
+        notificationWorker: {
+          database: "ready",
+          scheduler: "configured",
+          heartbeat: "ready",
+          terminalFailures: "none",
+        },
         smtp: { feedback: "configured", security: "configured" },
       },
     });
@@ -121,6 +135,10 @@ describe("GET /api/health", () => {
           : { state: "missing" },
       );
       checkNotificationWorkerHealth.mockResolvedValue(workerReady);
+      checkWorkerObservability.mockResolvedValue(workerReady
+        ? { state: "ready", terminalFailures: 0 }
+        : { state: "unavailable", terminalFailures: 0 });
+      vi.stubEnv("NOTIFICATION_WORKER_SCHEDULER", workerReady ? "true" : "false");
 
       const response = await GET();
       const body = await response.json();

@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import {
   checkDatabaseHealth,
   checkNotificationWorkerHealth,
+  checkWorkerObservability,
   getDatabaseConfig,
 } from "@/lib/database";
 import { getFeedbackMailConfig } from "@/lib/feedback/mail";
@@ -21,12 +22,19 @@ export async function GET() {
   const worker = await checkNotificationWorkerHealth()
     ? "ready"
     : "unconfigured";
+  const observability = await checkWorkerObservability();
+  const scheduler = process.env.NOTIFICATION_WORKER_SCHEDULER === "true"
+    ? "configured"
+    : "unconfigured";
   const requiredReady =
     database === "ready" &&
     redis &&
     feedbackMail === "configured" &&
     securityMail === "configured" &&
-    worker === "ready";
+    worker === "ready" &&
+    observability.state === "ready" &&
+    scheduler === "configured" &&
+    observability.terminalFailures === 0;
   const status = requiredReady
     ? "ready"
     : (database === "missing" || database === "unavailable" || !redis)
@@ -43,7 +51,12 @@ export async function GET() {
           feedback: feedbackMail,
           security: securityMail,
         },
-        notificationWorker: worker,
+        notificationWorker: {
+          database: worker,
+          scheduler,
+          heartbeat: observability.state,
+          terminalFailures: observability.terminalFailures > 0 ? "present" : "none",
+        },
       },
     },
     {

@@ -109,6 +109,36 @@ export async function checkDatabaseHealth(): Promise<boolean> {
   }
 }
 
+export type WorkerObservability =
+  | { state: "ready"; terminalFailures: number }
+  | { state: "stale" | "unavailable"; terminalFailures: number };
+
+export async function checkWorkerObservability(): Promise<WorkerObservability> {
+  const database = getDatabasePool();
+  if (!database) return { state: "unavailable", terminalFailures: 0 };
+  const maxAge = Number(process.env.NOTIFICATION_WORKER_HEARTBEAT_MAX_AGE_MINUTES || "30");
+  if (!Number.isInteger(maxAge) || maxAge < 1 || maxAge > 1440) {
+    return { state: "unavailable", terminalFailures: 0 };
+  }
+  try {
+    const result = await database.query(
+      `SELECT last_completed_at,last_error_code,terminal_failures
+       FROM public.cyvora_get_worker_health($1)`,
+      [maxAge],
+    );
+    if (result.rows.length === 0) {
+      return { state: "stale", terminalFailures: 0 };
+    }
+    const row = result.rows[0];
+    return {
+      state: "ready",
+      terminalFailures: Number(row.terminal_failures || 0),
+    };
+  } catch {
+    return { state: "unavailable", terminalFailures: 0 };
+  }
+}
+
 export type PersistedSubmission = {
   id: string;
   reference: string;

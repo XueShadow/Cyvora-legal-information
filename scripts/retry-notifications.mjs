@@ -20,7 +20,7 @@ if (process.env.DATABASE_WORKER_SSL !== "true") {
 }
 const required = [
   "SMTP_HOST", "SMTP_PORT", "SMTP_SECURE", "SMTP_USER", "SMTP_PASSWORD",
-  "FEEDBACK_FROM_EMAIL", "FEEDBACK_TO_EMAIL", "SECURITY_REPORT_TO_EMAIL",
+  "FEEDBACK_FROM_EMAIL",
 ];
 const missing = required.filter((name) => !process.env[name]?.trim());
 if (missing.length) {
@@ -70,15 +70,22 @@ try {
     `SELECT
        has_function_privilege(current_user, 'public.cyvora_claim_notifications(integer)', 'EXECUTE') AS can_claim,
        has_function_privilege(current_user, 'public.cyvora_update_notification(character varying,character varying,character varying)', 'EXECUTE') AS can_update,
+       has_function_privilege(current_user, 'public.cyvora_record_worker_heartbeat(timestamp with time zone,timestamp with time zone,character varying)', 'EXECUTE') AS can_heartbeat,
        has_function_privilege(current_user, 'public.cyvora_persist_feedback(uuid,character varying,character varying,character varying,character varying,character varying,character varying,character varying,character varying,character varying,smallint)', 'EXECUTE') AS can_persist_feedback,
        has_function_privilege(current_user, 'public.cyvora_persist_security_report(uuid,character varying,character varying,character varying,character varying,character varying,character varying,character varying,character varying)', 'EXECUTE') AS can_persist_security`
   );
   const privileges = privilegeResult.rows[0];
-  if (!privileges?.can_claim || !privileges?.can_update ||
+  if (!privileges?.can_claim || !privileges?.can_update || !privileges?.can_heartbeat ||
       privileges?.can_persist_feedback || privileges?.can_persist_security) {
     console.error("Notification worker database privileges are incorrect.");
     process.exit(2);
   }
+
+  const startedAt = new Date();
+  await pool.query(
+    `SELECT public.cyvora_record_worker_heartbeat($1,NULL,NULL)`,
+    [startedAt.toISOString()],
+  );
 
   const result = await pool.query(
     `SELECT notification_id, channel, public_reference, subject,
@@ -129,6 +136,10 @@ try {
     }
   }
   console.log(`Notification retry completed: ${accepted} accepted.`);
+  await pool.query(
+    `SELECT public.cyvora_record_worker_heartbeat($1,$2,NULL)`,
+    [startedAt.toISOString(), new Date().toISOString()],
+  );
 } finally {
   await pool.end();
 }
