@@ -22,8 +22,9 @@ proof that any external provider is operational.
 3. Keep the Web Service and notification Cron Job as separate services. Do not
    run the worker from the Next.js server.
 4. The Node runtime is pinned to Node 22 through `.nvmrc` and `package.json`.
-5. The Web Service uses `npm ci && npm run build`, `npm start`, and
-   `npm run check:deployment` as its pre-deploy check.
+5. The Web Service runs `npm ci && npm run check:deployment && npm run build`,
+   then `npm start`. The preflight runs during the build because Render's free
+   web tier does not support `preDeployCommand`.
 6. Render health checks use `/api/health/live`. This endpoint checks only that
    the web process can answer requests. `/api/health` is the readiness report
    and returns 503 unless all required dependencies and worker signals are

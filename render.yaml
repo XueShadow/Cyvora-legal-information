@@ -5,9 +5,8 @@ services:
     repo: https://github.com/XueShadow/Cyvora-legal-information.git
     branch: main
     plan: free
-    buildCommand: npm ci && npm run build
+    buildCommand: npm ci && npm run check:deployment && npm run build
     startCommand: npm start
-    preDeployCommand: npm run check:deployment
     healthCheckPath: /api/health/live
     envVars:
       - key: NEXT_PUBLIC_SITE_URL
