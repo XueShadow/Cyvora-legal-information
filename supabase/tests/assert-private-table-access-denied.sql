@@ -1,6 +1,12 @@
 DO $$
 DECLARE
   statement TEXT;
+  table_name TEXT;
+  tables TEXT[] := ARRAY[
+    'public.website_feedback_submissions',
+    'public.website_security_reports',
+    'public.website_submission_notifications'
+  ];
   statements TEXT[] := ARRAY[
     'SELECT 1 FROM public.website_feedback_submissions LIMIT 1',
     'INSERT INTO public.website_feedback_submissions (id, public_reference, idempotency_key, category, subject, description) VALUES (gen_random_uuid(), ''CVR-44444444444444444444444444444444'', ''ci-direct-feedback-insert-0001'', ''bug_report'', ''Denied'', ''Synthetic direct table access test.'' )',
@@ -16,6 +22,17 @@ DECLARE
     'DELETE FROM public.website_submission_notifications WHERE false'
   ];
 BEGIN
+  FOREACH table_name IN ARRAY tables LOOP
+    IF has_any_column_privilege(current_user, table_name, 'SELECT')
+       OR has_any_column_privilege(current_user, table_name, 'INSERT')
+       OR has_any_column_privilege(current_user, table_name, 'UPDATE')
+       OR has_table_privilege(current_user, table_name, 'DELETE') THEN
+      RAISE EXCEPTION 'Unexpected private-table privileges for % on %',
+        current_user,
+        table_name;
+    END IF;
+  END LOOP;
+
   FOREACH statement IN ARRAY statements LOOP
     BEGIN
       EXECUTE statement;
