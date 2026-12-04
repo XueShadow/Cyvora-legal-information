@@ -4,6 +4,8 @@ import { SiteHeader } from "@/components/site-header";
 import { getSiteOrigin, siteName } from "@/lib/site-config";
 import "./globals.css";
 
+export const dynamic = "force-dynamic";
+
 const origin = getSiteOrigin();
 
 export const metadata: Metadata = {
