@@ -41,6 +41,22 @@ function jsonResponse(body: object, status: number) {
   });
 }
 
+async function updateNotificationStatus(
+  channel: "feedback" | "security",
+  reference: string,
+  status: "accepted" | "failed",
+  errorCode?: string,
+): Promise<void> {
+  try {
+    await updateSubmissionNotification(reference, status, errorCode);
+  } catch (error) {
+    console.error(
+      `Cyvora ${channel} notification status update failed.`,
+      error instanceof Error ? error.name : "UnknownError",
+    );
+  }
+}
+
 async function readBoundedBody(request: Request): Promise<string> {
   if (!request.body) return "";
   const reader = request.body.getReader();
@@ -199,18 +215,19 @@ export async function processFeedbackSubmission(
 
   try {
     await sendFeedbackEmail(parsed.data, mailConfig.config, persisted.reference);
-    await updateSubmissionNotification(persisted.reference, "accepted").catch(() => undefined);
+    await updateNotificationStatus(channel, persisted.reference, "accepted");
   } catch (error) {
     const errorCode = safeSmtpErrorCode(error);
     console.error(
       `Cyvora ${channel} email delivery failed.`,
       errorCode,
     );
-    await updateSubmissionNotification(
+    await updateNotificationStatus(
+      channel,
       persisted.reference,
       "failed",
       errorCode,
-    ).catch(() => undefined);
+    );
     return jsonResponse({
       status: "persisted",
       delivery: "failed",

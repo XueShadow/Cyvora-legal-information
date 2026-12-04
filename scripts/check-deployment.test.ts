@@ -10,9 +10,9 @@ const databaseUrl = (user: string, password: string, query = "") =>
 const validShape = {
   NODE_ENV: "production",
   NEXT_PUBLIC_SITE_URL: "https://staging.cyvora.invalid/",
-  DATABASE_URL: databaseUrl("cyvora_app", "app-fixture"),
+  DATABASE_URL: databaseUrl("cyvora_app_login", "app-fixture"),
   DATABASE_SSL: "true",
-  DATABASE_WORKER_URL: databaseUrl("cyvora_worker", "worker-fixture"),
+  DATABASE_WORKER_URL: databaseUrl("cyvora_worker_login", "worker-fixture"),
   DATABASE_WORKER_SSL: "true",
   SMTP_HOST: "smtp.custom.example.test",
   SMTP_PORT: "587",
@@ -71,13 +71,13 @@ describe("deployment preflight", () => {
     expect(rejected.stderr).not.toContain("custom-smtp-fixture");
   });
 
-  it("rejects shared application and worker identities without printing URL values", () => {
+  it("rejects non-canonical application and worker login identities without printing URL values", () => {
     const result = runPreflight({
       ...validShape,
-      DATABASE_WORKER_URL: databaseUrl("cyvora_app", "secret-fixture"),
+      DATABASE_WORKER_URL: databaseUrl("cyvora_website_worker_login", "secret-fixture"),
     });
     expect(result.status).toBe(1);
-    expect(result.stderr).toContain("separate login identities");
+    expect(result.stderr).toContain("DATABASE_WORKER_URL must use the cyvora_worker_login login role.");
     expect(result.stderr).not.toContain("secret-fixture");
   });
 
@@ -90,13 +90,39 @@ describe("deployment preflight", () => {
     expect(privileged.stderr).toContain("DATABASE_URL must not use a privileged database identity.");
     expect(privileged.stderr).not.toContain("app-fixture");
 
-    const sharedRole = runPreflight({
+    const shellRoles = runPreflight({
       ...validShape,
       DATABASE_URL: databaseUrl("cyvora_website_app_login.projectref", "app-fixture"),
-      DATABASE_WORKER_URL: databaseUrl("cyvora_website_app_login", "worker-fixture"),
+      DATABASE_WORKER_URL: databaseUrl("cyvora_website_worker_login", "worker-fixture"),
     });
-    expect(sharedRole.status).toBe(1);
-    expect(sharedRole.stderr).toContain("separate login identities");
+    expect(shellRoles.status).toBe(1);
+    expect(shellRoles.stderr).toContain("DATABASE_URL must use the cyvora_app_login login role.");
+  });
+
+  it("accepts verified TLS URL modes and rejects options that can weaken verification", () => {
+    const verifiedModes = runPreflight({
+      ...validShape,
+      DATABASE_URL: databaseUrl("cyvora_app_login", "app-fixture", "?sslmode=require"),
+      DATABASE_WORKER_URL: databaseUrl("cyvora_worker_login", "worker-fixture", "?sslmode=verify-full"),
+    });
+    expect(verifiedModes.status).toBe(0);
+
+    for (const tlsQuery of [
+      "?sslmode=no-verify",
+      "?ssl=0",
+      "?sslmode=require&uselibpqcompat=true",
+      "?sslmode=require&sslmode=no-verify",
+    ]) {
+      const rejected = runPreflight({
+        ...validShape,
+        DATABASE_URL: databaseUrl("cyvora_app_login", "app-fixture", tlsQuery),
+      });
+      expect(rejected.status).toBe(1);
+      expect(rejected.stderr).toContain(
+        "DATABASE_URL must not use insecure or unsupported PostgreSQL TLS URL options.",
+      );
+      expect(rejected.stderr).not.toContain("app-fixture");
+    }
   });
 
   it("reports missing configuration by name only", () => {

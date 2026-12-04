@@ -1,7 +1,8 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 const sendMail = vi.hoisted(() => vi.fn());
-const createTransport = vi.hoisted(() => vi.fn(() => ({ sendMail })));
+const close = vi.hoisted(() => vi.fn());
+const createTransport = vi.hoisted(() => vi.fn(() => ({ sendMail, close })));
 
 vi.mock("nodemailer", () => ({
   default: { createTransport },
@@ -106,6 +107,25 @@ describe("sendFeedbackEmail", () => {
     }, feedbackConfig, "CVR-0123456789ABCDEF0123456789ABCDEF")).rejects.toThrow(
       "did not accept",
     );
+  });
+
+  it("closes the SMTP transport after both successful and failed sends", async () => {
+    sendMail.mockResolvedValue({ accepted: ["support@example.test"], rejected: [] });
+    await sendFeedbackEmail({
+      category: "suggestion",
+      subject: "A small idea",
+      description: "This is a valid feedback description.",
+    }, feedbackConfig, "CVR-0123456789ABCDEF0123456789ABCDEF");
+    expect(close).toHaveBeenCalledTimes(1);
+
+    close.mockClear();
+    sendMail.mockRejectedValue(new Error("SMTP failure"));
+    await expect(sendFeedbackEmail({
+      category: "suggestion",
+      subject: "A small idea",
+      description: "This is a valid feedback description.",
+    }, feedbackConfig, "CVR-0123456789ABCDEF0123456789ABCDEF")).rejects.toThrow("SMTP failure");
+    expect(close).toHaveBeenCalledTimes(1);
   });
 
   it("configures transport timeouts and TLS 1.2", async () => {

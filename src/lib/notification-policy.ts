@@ -1,4 +1,8 @@
-import { isPrivilegedDatabaseIdentity } from "@/lib/database-identity.mjs";
+import {
+  WORKER_DATABASE_LOGIN_ROLE,
+  isExpectedDatabaseLoginRole,
+  isPrivilegedDatabaseIdentity,
+} from "@/lib/database-identity.mjs";
 
 export const MAX_NOTIFICATION_ATTEMPTS = 5;
 
@@ -45,8 +49,11 @@ export function validateWorkerDatabaseConfig(
   try {
     const parsed = new URL(databaseWorkerUrl);
     if (!["postgres:", "postgresql:"].includes(parsed.protocol)) return "invalid";
-    if (!parsed.hostname || !parsed.username || !parsed.password) return "invalid";
+    if (!parsed.hostname || !parsed.username || !parsed.password || !parsed.pathname.slice(1)) {
+      return "invalid";
+    }
     if (isPrivilegedDatabaseIdentity(parsed.username) ||
+        !isExpectedDatabaseLoginRole(parsed.username, WORKER_DATABASE_LOGIN_ROLE) ||
         parsed.searchParams.get("sslmode")?.toLowerCase() === "disable") {
       return "invalid";
     }

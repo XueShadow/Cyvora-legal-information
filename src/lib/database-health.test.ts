@@ -20,6 +20,9 @@ const schemaRows = {
   persist_security: "cyvora_persist_security_report",
   update_notification: "cyvora_update_notification",
   claim_notifications: "cyvora_claim_notifications",
+  heartbeat_table: "website_worker_heartbeat",
+  record_heartbeat: "cyvora_record_worker_heartbeat",
+  worker_health: "cyvora_get_worker_health",
 };
 
 const appPermissionRow = {
@@ -27,6 +30,8 @@ const appPermissionRow = {
   can_persist_security: true,
   can_update: true,
   can_claim: false,
+  can_heartbeat: false,
+  can_worker_health: false,
   has_direct_private_table_access: false,
 };
 
@@ -34,6 +39,7 @@ const workerPermissionRow = {
   can_claim: true,
   can_update: true,
   can_heartbeat: true,
+  can_worker_health: true,
   can_persist_feedback: false,
   can_persist_security: false,
   has_direct_private_table_access: false,
@@ -73,9 +79,9 @@ describe("database health checks", () => {
     });
   });
 
-  it("requires different usernames for application and worker connections", async () => {
-    vi.stubEnv("DATABASE_URL", databaseUrl("cyvora_runtime.projectref", "app-fixture"));
-    vi.stubEnv("DATABASE_WORKER_URL", databaseUrl("cyvora_runtime", "worker-fixture"));
+  it("rejects using the application identity for the worker connection", async () => {
+    vi.stubEnv("DATABASE_URL", databaseUrl("cyvora_app_login.projectref", "app-fixture"));
+    vi.stubEnv("DATABASE_WORKER_URL", databaseUrl("cyvora_app_login", "worker-fixture"));
     vi.stubEnv("DATABASE_WORKER_SSL", "true");
     const database = await loadDatabase();
     expect(await database.checkNotificationWorkerHealth()).toMatchObject({
@@ -84,8 +90,25 @@ describe("database health checks", () => {
     });
   });
 
+  it("rejects worker URLs that disable certificate verification", async () => {
+    vi.stubEnv("DATABASE_URL", databaseUrl("cyvora_app_login", "app-fixture"));
+    vi.stubEnv(
+      "DATABASE_WORKER_URL",
+      `${databaseUrl("cyvora_worker_login", "worker-fixture")}?sslmode=no-verify`,
+    );
+    vi.stubEnv("DATABASE_WORKER_SSL", "true");
+    const database = await loadDatabase();
+
+    expect(await database.checkNotificationWorkerHealth()).toMatchObject({
+      credentials: "invalid",
+      tls: "enabled",
+      connection: "not_checked",
+    });
+  });
+
   it("checks application connectivity, schema, and function permissions", async () => {
-    vi.stubEnv("DATABASE_URL", databaseUrl("cyvora_app", "app-fixture"));
+    const appUrl = databaseUrl("cyvora_app_login", "app-fixture");
+    vi.stubEnv("DATABASE_URL", `${appUrl}?sslmode=require`);
     vi.stubEnv("DATABASE_SSL", "true");
     query
       .mockResolvedValueOnce({ rows: [{ "?column?": 1 }] })
@@ -99,10 +122,14 @@ describe("database health checks", () => {
       schema: "ready",
       permissions: "ready",
     });
+    expect(PoolMock).toHaveBeenCalledWith(expect.objectContaining({
+      connectionString: appUrl,
+      ssl: { rejectUnauthorized: true },
+    }));
   });
 
   it("marks app permissions failed when it can claim worker jobs", async () => {
-    vi.stubEnv("DATABASE_URL", databaseUrl("cyvora_app", "app-fixture"));
+    vi.stubEnv("DATABASE_URL", databaseUrl("cyvora_app_login", "app-fixture"));
     vi.stubEnv("DATABASE_SSL", "true");
     query
       .mockResolvedValueOnce({ rows: [{ "?column?": 1 }] })
@@ -117,9 +144,25 @@ describe("database health checks", () => {
     });
   });
 
+  it("marks app permissions failed when it can use worker-only functions", async () => {
+    vi.stubEnv("DATABASE_URL", databaseUrl("cyvora_app_login", "app-fixture"));
+    vi.stubEnv("DATABASE_SSL", "true");
+    query
+      .mockResolvedValueOnce({ rows: [{ "?column?": 1 }] })
+      .mockResolvedValueOnce({ rows: [schemaRows] })
+      .mockResolvedValueOnce({
+        rows: [{ ...appPermissionRow, can_worker_health: true }],
+      });
+    const database = await loadDatabase();
+
+    expect(await database.checkDatabaseHealth()).toMatchObject({
+      permissions: "failed",
+    });
+  });
+
   it("verifies worker claims, updates, heartbeat, and submission restrictions", async () => {
-    vi.stubEnv("DATABASE_URL", databaseUrl("cyvora_app", "app-fixture"));
-    vi.stubEnv("DATABASE_WORKER_URL", databaseUrl("cyvora_worker", "worker-fixture"));
+    vi.stubEnv("DATABASE_URL", databaseUrl("cyvora_app_login", "app-fixture"));
+    vi.stubEnv("DATABASE_WORKER_URL", databaseUrl("cyvora_worker_login", "worker-fixture"));
     vi.stubEnv("DATABASE_WORKER_SSL", "true");
     query
       .mockResolvedValueOnce({ rows: [{ "?column?": 1 }] })
@@ -135,8 +178,8 @@ describe("database health checks", () => {
   });
 
   it("marks worker permissions failed when it can persist security reports", async () => {
-    vi.stubEnv("DATABASE_URL", databaseUrl("cyvora_app", "app-fixture"));
-    vi.stubEnv("DATABASE_WORKER_URL", databaseUrl("cyvora_worker", "worker-fixture"));
+    vi.stubEnv("DATABASE_URL", databaseUrl("cyvora_app_login", "app-fixture"));
+    vi.stubEnv("DATABASE_WORKER_URL", databaseUrl("cyvora_worker_login", "worker-fixture"));
     vi.stubEnv("DATABASE_WORKER_SSL", "true");
     query
       .mockResolvedValueOnce({ rows: [{ "?column?": 1 }] })
@@ -149,5 +192,31 @@ describe("database health checks", () => {
       connection: "ready",
       permissions: "failed",
     });
+  });
+
+  it("uses the certificate-verifying worker pool for observability", async () => {
+    const workerUrl = databaseUrl("cyvora_worker_login.projectref", "worker-fixture");
+    vi.stubEnv("DATABASE_URL", databaseUrl("cyvora_app_login.projectref", "app-fixture"));
+    vi.stubEnv("DATABASE_WORKER_URL", `${workerUrl}?sslmode=require`);
+    vi.stubEnv("DATABASE_WORKER_SSL", "true");
+    query.mockResolvedValueOnce({
+      rows: [{
+        last_completed_at: "2026-12-04T10:00:00.000Z",
+        last_error_code: null,
+        terminal_failures: "0",
+      }],
+    });
+    const database = await loadDatabase();
+
+    expect(await database.checkWorkerObservability()).toEqual({
+      state: "ready",
+      lastExecution: "succeeded",
+      lastCompletedAt: "2026-12-04T10:00:00.000Z",
+      terminalFailures: 0,
+    });
+    expect(PoolMock).toHaveBeenCalledWith(expect.objectContaining({
+      connectionString: workerUrl,
+      ssl: { rejectUnauthorized: true },
+    }));
   });
 });

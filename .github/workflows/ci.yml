@@ -66,16 +66,22 @@ jobs:
           psql -h localhost -U postgres -d cyvora_test -v ON_ERROR_STOP=1 -f supabase/migrations/202612040003_notification_terminal_and_worker_role.sql
           psql -h localhost -U postgres -d cyvora_test -v ON_ERROR_STOP=1 -f supabase/migrations/202612040004_worker_role_inheritance.sql
           psql -h localhost -U postgres -d cyvora_test -v ON_ERROR_STOP=1 -f supabase/migrations/202612040005_worker_observability.sql
-          psql -h localhost -U postgres -d cyvora_test -v ON_ERROR_STOP=1 -c "create role cyvora_ci_app login inherit nosuperuser nocreatedb nocreaterole noreplication nobypassrls password 'ci-only'; create role cyvora_ci_worker login inherit nosuperuser nocreatedb nocreaterole noreplication nobypassrls password 'ci-only'; grant cyvora_website_app_login to cyvora_ci_app; grant cyvora_website_worker_login to cyvora_ci_worker;"
+          # Simulate the reported live state before testing the forward correction.
+          psql -h localhost -U postgres -d cyvora_test -v ON_ERROR_STOP=1 -c "alter role cyvora_website_app_login login; alter role cyvora_website_worker_login login;"
+          psql -h localhost -U postgres -d cyvora_test -v ON_ERROR_STOP=1 -f supabase/migrations/202612040006_reconcile_database_login_roles.sql
           psql -h localhost -U postgres -d cyvora_test -v ON_ERROR_STOP=1 -f supabase/migrations/20261203183328_public_website_submissions.sql
           psql -h localhost -U postgres -d cyvora_test -v ON_ERROR_STOP=1 -f supabase/migrations/202612040002_website_submission_privileges.sql
           psql -h localhost -U postgres -d cyvora_test -v ON_ERROR_STOP=1 -f supabase/migrations/202612040003_notification_terminal_and_worker_role.sql
           psql -h localhost -U postgres -d cyvora_test -v ON_ERROR_STOP=1 -f supabase/migrations/202612040004_worker_role_inheritance.sql
           psql -h localhost -U postgres -d cyvora_test -v ON_ERROR_STOP=1 -f supabase/migrations/202612040005_worker_observability.sql
-          PGPASSWORD=ci-only psql -h localhost -U cyvora_ci_app -d cyvora_test -v ON_ERROR_STOP=1 -f supabase/tests/assert-app-login.sql
-          PGPASSWORD=ci-only psql -h localhost -U cyvora_ci_app -d cyvora_test -v ON_ERROR_STOP=1 -f supabase/tests/assert-private-table-access-denied.sql
-          PGPASSWORD=ci-only psql -h localhost -U cyvora_ci_worker -d cyvora_test -v ON_ERROR_STOP=1 -f supabase/tests/assert-worker-login.sql
-          PGPASSWORD=ci-only psql -h localhost -U cyvora_ci_worker -d cyvora_test -v ON_ERROR_STOP=1 -f supabase/tests/assert-private-table-access-denied.sql
+          psql -h localhost -U postgres -d cyvora_test -v ON_ERROR_STOP=1 -f supabase/migrations/202612040006_reconcile_database_login_roles.sql
+          psql -h localhost -U postgres -d cyvora_test -v ON_ERROR_STOP=1 -f supabase/tests/assert-role-architecture.sql
+          # CI-only passwords are applied only to the disposable PostgreSQL service.
+          psql -h localhost -U postgres -d cyvora_test -v ON_ERROR_STOP=1 -c "alter role cyvora_app_login password 'ci-only'; alter role cyvora_worker_login password 'ci-only';"
+          PGPASSWORD=ci-only psql -h localhost -U cyvora_app_login -d cyvora_test -v ON_ERROR_STOP=1 -f supabase/tests/assert-app-login.sql
+          PGPASSWORD=ci-only psql -h localhost -U cyvora_app_login -d cyvora_test -v ON_ERROR_STOP=1 -f supabase/tests/assert-private-table-access-denied.sql
+          PGPASSWORD=ci-only psql -h localhost -U cyvora_worker_login -d cyvora_test -v ON_ERROR_STOP=1 -f supabase/tests/assert-worker-login.sql
+          PGPASSWORD=ci-only psql -h localhost -U cyvora_worker_login -d cyvora_test -v ON_ERROR_STOP=1 -f supabase/tests/assert-private-table-access-denied.sql
           psql -h localhost -U postgres -d cyvora_test -v ON_ERROR_STOP=1 -f supabase/tests/assert-rollback-clean.sql
           psql -h localhost -U postgres -d cyvora_test -v ON_ERROR_STOP=1 -c "select c.relname, c.relrowsecurity from pg_class c join pg_namespace n on n.oid=c.relnamespace where n.nspname='public' and c.relname like 'website_%' order by c.relname;"
           if psql -h localhost -U postgres -d cyvora_test -tAc "set role anon; select 1 from public.website_feedback_submissions limit 1;" >/dev/null 2>&1; then
@@ -90,9 +96,6 @@ jobs:
           else
             echo "authenticated security report read denied"
           fi
-          psql -h localhost -U postgres -d cyvora_test -v ON_ERROR_STOP=1 -c "select rolname, rolinherit, rolcanlogin from pg_roles where rolname in ('cyvora_website_app_login','cyvora_website_worker_login','cyvora_website_notification_worker');"
-          psql -h localhost -U postgres -d cyvora_test -v ON_ERROR_STOP=1 -c "select m.rolname member_role, r.rolname granted_role from pg_auth_members am join pg_roles r on r.oid=am.member join pg_roles m on m.oid=am.roleid where r.rolname like 'cyvora_website_%' order by r.rolname;"
-          psql -h localhost -U postgres -d cyvora_test -v ON_ERROR_STOP=1 -c "do \$\$ begin if has_function_privilege('cyvora_website_app_login','public.cyvora_claim_notifications(integer)','EXECUTE') then raise exception 'app role can claim notifications'; end if; if not has_function_privilege('cyvora_website_app_login','public.cyvora_persist_feedback(uuid,character varying,character varying,character varying,character varying,character varying,character varying,character varying,character varying,character varying,smallint)','EXECUTE') then raise exception 'app role cannot persist feedback'; end if; if not has_function_privilege('cyvora_website_app_login','public.cyvora_persist_security_report(uuid,character varying,character varying,character varying,character varying,character varying,character varying,character varying,character varying)','EXECUTE') then raise exception 'app role cannot persist security reports'; end if; if not has_function_privilege('cyvora_website_worker_login','public.cyvora_claim_notifications(integer)','EXECUTE') then raise exception 'worker role cannot claim notifications'; end if; if has_function_privilege('cyvora_website_worker_login','public.cyvora_persist_feedback(uuid,character varying,character varying,character varying,character varying,character varying,character varying,character varying,character varying,character varying,smallint)','EXECUTE') then raise exception 'worker role can persist feedback'; end if; if has_function_privilege('cyvora_website_worker_login','public.cyvora_persist_security_report(uuid,character varying,character varying,character varying,character varying,character varying,character varying,character varying,character varying)','EXECUTE') then raise exception 'worker role can persist security reports'; end if; end \$\$;"
           psql -h localhost -U postgres -d cyvora_test -v ON_ERROR_STOP=1 -f supabase/tests/assert-function-boundaries.sql
 
       - name: Dependency security audit

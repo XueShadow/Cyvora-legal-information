@@ -26,7 +26,7 @@ describe("notification policy", () => {
   it("requires a dedicated worker URL and TLS", () => {
     expect(validateWorkerDatabaseConfig(undefined, "true")).toBe("missing");
     expect(validateWorkerDatabaseConfig(
-      "postgresql://cyvora_website_worker_login:secret@localhost/cyvora",
+      "postgresql://cyvora_worker_login:secret@localhost/cyvora",
       "false",
     )).toBe("invalid");
     expect(validateWorkerDatabaseConfig(
@@ -38,16 +38,20 @@ describe("notification policy", () => {
       "true",
     )).toBe("invalid");
     expect(validateWorkerDatabaseConfig(
-      "postgresql://cyvora_website_worker_login.projectref:secret@pooler.supabase.com/cyvora?sslmode=require",
+      "postgresql://cyvora_worker_login.projectref:secret@pooler.supabase.com/cyvora?sslmode=require",
       "true",
     )).toBe("configured");
     expect(validateWorkerDatabaseConfig(
-      "postgresql://cyvora_website_worker_login:secret@localhost/cyvora?sslmode=disable",
+      "postgresql://cyvora_worker_login:secret@localhost/cyvora?sslmode=disable",
       "true",
     )).toBe("invalid");
     expect(validateWorkerDatabaseConfig(
-      "postgresql://cyvora_website_worker_login:secret@localhost/cyvora",
+      "postgresql://cyvora_worker_login:secret@localhost/cyvora",
       "true",
     )).toBe("configured");
+    expect(validateWorkerDatabaseConfig(
+      "postgresql://cyvora_website_worker_login:secret@localhost/cyvora",
+      "true",
+    )).toBe("invalid");
   });
 });

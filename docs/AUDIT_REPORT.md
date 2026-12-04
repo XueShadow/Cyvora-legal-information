@@ -11,6 +11,11 @@
 - The prior remote migration ledger observation was not refreshed during this
   work.
 
+> Historical snapshot: this report predates the 2026-12-04 remote application
+> of migration 006. Current database, Render-health, and local-validation
+> results are recorded in [FINAL_IMPLEMENTATION_REPORT.md](./FINAL_IMPLEMENTATION_REPORT.md)
+> and [RENDER_DEPLOYMENT.md](./RENDER_DEPLOYMENT.md).
+
 ## Implemented and locally verified
 
 - PostgreSQL-backed feedback and separate private security-report persistence
@@ -58,14 +63,15 @@ remote Supabase results.
 
 ## Verification state
 
-Local checks recorded during this work:
+Historical local checks recorded before the 202612040006 role-reconciliation
+migration was added:
 
 - TypeScript: passed.
 - ESLint: passed.
 - Vitest: 72 tests passed across 14 files.
 - PostgreSQL 16: five migrations applied and replayed; separate login and
   privilege tests passed.
-- Migration static validation: passed for five files.
+- Migration static validation: passed for five files at that earlier revision.
 - Dependency audit: passed with 0 production vulnerabilities.
 - Secret scan: passed.
 - Legal draft publication gate: passed.

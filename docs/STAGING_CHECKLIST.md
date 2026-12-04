@@ -13,11 +13,22 @@ reports as tests.
       [ENVIRONMENT_VARIABLES.md](./ENVIRONMENT_VARIABLES.md); keep secrets in
       Render secret storage.
 - [ ] Run `npm run check:deployment` and record that it validates formats only.
+- [ ] Before any production migration CLI use, compare the local migration
+      filename versions with the remote ledger. The current website-only
+      repository has six migration files versus 41 remote ledger rows, with
+      only one exact version match; standard `supabase db push` fails on
+      remote versions missing locally before applying SQL. Do not use
+      `db push`, `--include-all`, or migration repair from this repository
+      against production. Preserve the verified schema and ledger pending a
+      complete, reviewed history mapping and staging rehearsal.
 - [ ] Keep legal policies in draft until qualified review and approval.
 
 ## Database, email, and rate limiting
 
 - [ ] Verify distinct app and worker PostgreSQL login identities and TLS.
+- [ ] With each staging URL kept secret, verify `SELECT current_user` returns
+      `cyvora_app_login` or `cyvora_worker_login` as appropriate and confirm
+      the connection uses certificate-verified TLS.
 - [ ] Confirm migration ledger/schema and privileges without modifying history.
 - [ ] Persist one synthetic feedback submission and one synthetic security
       report; verify they remain private and distinct.

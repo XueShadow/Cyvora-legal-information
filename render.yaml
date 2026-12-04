@@ -11,10 +11,12 @@ services:
     envVars:
       - key: NEXT_PUBLIC_SITE_URL
         sync: false
+      # Use the dedicated application login, not a NOLOGIN shell role.
       - key: DATABASE_URL
         sync: false
       - key: DATABASE_SSL
         value: "true"
+      # This must use cyvora_worker_login and remain separate from DATABASE_URL.
       - key: DATABASE_WORKER_URL
         sync: false
       - key: DATABASE_WORKER_SSL
@@ -71,6 +73,7 @@ services:
     schedule: "*/5 * * * *"
     startCommand: node scripts/retry-notifications.mjs
     envVars:
+      # The cron worker uses the same dedicated worker identity as the web health check.
       - key: DATABASE_WORKER_URL
         sync: false
       - key: DATABASE_WORKER_SSL

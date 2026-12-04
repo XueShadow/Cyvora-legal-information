@@ -21,7 +21,7 @@ function runWorker(environment: Record<string, string>) {
 describe("notification worker startup requirements", () => {
   it("does not fall back to the application database URL", () => {
     const result = runWorker({
-      DATABASE_URL: databaseUrl("cyvora_app", "fixture"),
+      DATABASE_URL: databaseUrl("cyvora_app_login", "fixture"),
       DATABASE_WORKER_URL: "",
       DATABASE_WORKER_SSL: "true",
     });
@@ -32,11 +32,25 @@ describe("notification worker startup requirements", () => {
 
   it("rejects worker database connections without TLS", () => {
     const result = runWorker({
-      DATABASE_WORKER_URL: databaseUrl("cyvora_worker", "fixture"),
+      DATABASE_WORKER_URL: databaseUrl("cyvora_worker_login", "fixture"),
       DATABASE_WORKER_SSL: "false",
     });
     expect(result.status).toBe(2);
     expect(result.stderr).toContain("DATABASE_WORKER_SSL must be true");
+    expect(`${result.stdout}${result.stderr}`).not.toContain("fixture");
+  });
+
+  it.each([
+    ["sslmode=disable", "DATABASE_WORKER_URL is invalid or does not use the dedicated worker login identity."],
+    ["ssl=false", "DATABASE_WORKER_URL is invalid or does not use the dedicated worker login identity."],
+    ["sslrootcert=%2Ftmp%2Froot.crt", "DATABASE_WORKER_URL is invalid or does not use the dedicated worker login identity."],
+  ])("rejects insecure or unsupported TLS URL option %s", (option, message) => {
+    const result = runWorker({
+      DATABASE_WORKER_URL: `${databaseUrl("cyvora_worker_login", "fixture")}?${option}`,
+      DATABASE_WORKER_SSL: "true",
+    });
+    expect(result.status).toBe(2);
+    expect(result.stderr).toContain(message);
     expect(`${result.stdout}${result.stderr}`).not.toContain("fixture");
   });
 
@@ -46,13 +60,23 @@ describe("notification worker startup requirements", () => {
       DATABASE_WORKER_SSL: "true",
     });
     expect(result.status).toBe(2);
-    expect(result.stderr).toContain("DATABASE_WORKER_URL is invalid or uses a privileged identity.");
+    expect(result.stderr).toContain("DATABASE_WORKER_URL is invalid or does not use the dedicated worker login identity.");
+    expect(`${result.stdout}${result.stderr}`).not.toContain("fixture");
+  });
+
+  it("rejects the worker NOLOGIN shell instead of a dedicated login identity", () => {
+    const result = runWorker({
+      DATABASE_WORKER_URL: databaseUrl("cyvora_website_worker_login", "fixture"),
+      DATABASE_WORKER_SSL: "true",
+    });
+    expect(result.status).toBe(2);
+    expect(result.stderr).toContain("dedicated worker login identity");
     expect(`${result.stdout}${result.stderr}`).not.toContain("fixture");
   });
 
   it("rejects malformed custom SMTP configuration without printing credentials", () => {
     const result = runWorker({
-      DATABASE_WORKER_URL: databaseUrl("cyvora_worker", "fixture"),
+      DATABASE_WORKER_URL: databaseUrl("cyvora_worker_login", "fixture"),
       DATABASE_WORKER_SSL: "true",
       SMTP_HOST: "smtp.custom.example.test/path",
       SMTP_PORT: "587",

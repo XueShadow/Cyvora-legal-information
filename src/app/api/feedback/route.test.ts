@@ -208,6 +208,29 @@ describe("POST /api/feedback", () => {
     });
   });
 
+  it("logs notification status persistence errors without exposing exception details", async () => {
+    getFeedbackMailConfig.mockReturnValue(configuredMail);
+    checkFeedbackRateLimit.mockResolvedValue("allowed");
+    sendFeedbackEmail.mockResolvedValue(undefined);
+    updateSubmissionNotification.mockRejectedValue(
+      new Error("database URL and password must not be logged"),
+    );
+    const errorSpy = vi.spyOn(console, "error").mockImplementation(() => undefined);
+
+    const response = await POST(requestWith(JSON.stringify({
+      category: "suggestion",
+      subject: "A useful improvement",
+      description: "This is a non-sensitive product suggestion with enough detail.",
+    })));
+
+    expect(response.status).toBe(200);
+    expect(errorSpy).toHaveBeenCalledWith(
+      "Cyvora feedback notification status update failed.",
+      "Error",
+    );
+    expect(JSON.stringify(errorSpy.mock.calls)).not.toContain("password");
+  });
+
   it("rejects oversized requests before reading the body", async () => {
     getFeedbackMailConfig.mockReturnValue(configuredMail);
     const request = new Request("http://localhost/api/feedback", {

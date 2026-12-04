@@ -136,9 +136,9 @@ The website implementation in `website/` includes:
   rate-limit buckets, a honeypot, strict category separation, and private
   SMTP destinations. A reference is returned only after the configured mail
   server accepts the recipient. No attachments or public issue/list exists.
-- PostgreSQL persistence and a public-submissions migration are implemented
-  behind `DATABASE_URL`; all five website migrations are present in source and
-  the remote ledger has been inspected when authorized. There is no established admin identity or authorization
+- PostgreSQL persistence and public-submissions migrations are implemented
+  behind `DATABASE_URL`; the five-migration count above reflects the earlier
+  audit, before the role-reconciliation migration was added. There is no established admin identity or authorization
   bridge to the adjacent Laravel/Supabase systems. No admin dashboard,
   administrative status transitions, or administrative audit log was added.
 - Feedback/security confirmation pages use session storage rather than

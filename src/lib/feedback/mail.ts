@@ -101,21 +101,25 @@ export async function sendFeedbackEmail(
     disableUrlAccess: true,
   });
 
-  const result = await transporter.sendMail({
-    from: config.from,
-    to: config.to,
-    replyTo: submission.replyEmail || undefined,
-    subject: `[Cyvora ${config.channel} ${reference}] ${submission.subject}`,
-    text: config.channel === "security"
-      ? `Reference: ${reference}\n\nA private security report is stored. Review the restricted database record; do not place report details in public channels.`
-      : `Reference: ${reference}\n\n${formatEmailBody(submission)}`,
-  });
-  const accepted = result.accepted ?? [];
-  const rejected = result.rejected ?? [];
-  if (
-    !accepted.some((address) => address.toLowerCase() === config.to.toLowerCase()) ||
-    rejected.some((address) => address.toLowerCase() === config.to.toLowerCase())
-  ) {
-    throw new Error("The configured feedback recipient did not accept the message.");
+  try {
+    const result = await transporter.sendMail({
+      from: config.from,
+      to: config.to,
+      replyTo: submission.replyEmail || undefined,
+      subject: `[Cyvora ${config.channel} ${reference}] ${submission.subject}`,
+      text: config.channel === "security"
+        ? `Reference: ${reference}\n\nA private security report is stored. Review the restricted database record; do not place report details in public channels.`
+        : `Reference: ${reference}\n\n${formatEmailBody(submission)}`,
+    });
+    const accepted = result.accepted ?? [];
+    const rejected = result.rejected ?? [];
+    if (
+      !accepted.some((address) => address.toLowerCase() === config.to.toLowerCase()) ||
+      rejected.some((address) => address.toLowerCase() === config.to.toLowerCase())
+    ) {
+      throw new Error("The configured feedback recipient did not accept the message.");
+    }
+  } finally {
+    transporter.close();
   }
 }

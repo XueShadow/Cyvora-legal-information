@@ -21,6 +21,13 @@ BEGIN
   ) THEN
     RAISE EXCEPTION 'worker login cannot record heartbeat';
   END IF;
+  IF NOT has_function_privilege(
+    current_user,
+    'public.cyvora_get_worker_health(integer)',
+    'EXECUTE'
+  ) THEN
+    RAISE EXCEPTION 'worker login cannot read worker health telemetry';
+  END IF;
   IF has_function_privilege(
     current_user,
     'public.cyvora_persist_feedback(uuid,character varying,character varying,character varying,character varying,character varying,character varying,character varying,character varying,character varying,smallint)',
@@ -43,12 +50,17 @@ BEGIN
      OR has_any_column_privilege(current_user, 'public.website_submission_notifications', 'SELECT')
      OR has_table_privilege(current_user, 'public.website_submission_notifications', 'INSERT')
      OR has_table_privilege(current_user, 'public.website_submission_notifications', 'UPDATE')
-     OR has_table_privilege(current_user, 'public.website_submission_notifications', 'DELETE') THEN
+     OR has_table_privilege(current_user, 'public.website_submission_notifications', 'DELETE')
+     OR has_any_column_privilege(current_user, 'public.website_worker_heartbeat', 'SELECT')
+     OR has_table_privilege(current_user, 'public.website_worker_heartbeat', 'INSERT')
+     OR has_table_privilege(current_user, 'public.website_worker_heartbeat', 'UPDATE')
+     OR has_table_privilege(current_user, 'public.website_worker_heartbeat', 'DELETE') THEN
     RAISE EXCEPTION 'worker login has direct private-table access';
   END IF;
 END
 $$;
 
+BEGIN;
 SELECT * FROM public.cyvora_claim_notifications(25);
 SELECT public.cyvora_update_notification(
   'CVR-33333333333333333333333333333333',
@@ -56,3 +68,4 @@ SELECT public.cyvora_update_notification(
   NULL
 );
 SELECT public.cyvora_record_worker_heartbeat(now(), now(), NULL);
+ROLLBACK;

@@ -32,7 +32,7 @@ BEGIN
     IF NOT ('search_path=pg_catalog, public' = ANY(routine.proconfig)) THEN
       RAISE EXCEPTION 'function search_path is not pinned: %', signature;
     END IF;
-    IF routine.owner_name IN ('cyvora_ci_app', 'cyvora_ci_worker') THEN
+    IF routine.owner_name IN ('cyvora_app_login', 'cyvora_worker_login') THEN
       RAISE EXCEPTION 'function has an unexpected owner: %', signature;
     END IF;
     IF has_function_privilege('anon', routine.oid, 'EXECUTE') OR

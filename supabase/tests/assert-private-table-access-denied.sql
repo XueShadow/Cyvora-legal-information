@@ -5,7 +5,8 @@ DECLARE
   tables TEXT[] := ARRAY[
     'public.website_feedback_submissions',
     'public.website_security_reports',
-    'public.website_submission_notifications'
+    'public.website_submission_notifications',
+    'public.website_worker_heartbeat'
   ];
   statements TEXT[] := ARRAY[
     'SELECT 1 FROM public.website_feedback_submissions LIMIT 1',
@@ -19,13 +20,18 @@ DECLARE
     'SELECT 1 FROM public.website_submission_notifications LIMIT 1',
     'INSERT INTO public.website_submission_notifications (id, channel, public_reference) VALUES (gen_random_uuid(), ''feedback'', ''CVR-66666666666666666666666666666666'')',
     'UPDATE public.website_submission_notifications SET updated_at = now() WHERE false',
-    'DELETE FROM public.website_submission_notifications WHERE false'
+    'DELETE FROM public.website_submission_notifications WHERE false',
+    'SELECT 1 FROM public.website_worker_heartbeat LIMIT 1',
+    'INSERT INTO public.website_worker_heartbeat (id) VALUES (1)',
+    'UPDATE public.website_worker_heartbeat SET updated_at = now() WHERE false',
+    'DELETE FROM public.website_worker_heartbeat WHERE false'
   ];
 BEGIN
   FOREACH table_name IN ARRAY tables LOOP
     IF has_any_column_privilege(current_user, table_name, 'SELECT')
        OR has_any_column_privilege(current_user, table_name, 'INSERT')
        OR has_any_column_privilege(current_user, table_name, 'UPDATE')
+       OR has_any_column_privilege(current_user, table_name, 'REFERENCES')
        OR has_table_privilege(current_user, table_name, 'DELETE')
        OR has_table_privilege(current_user, table_name, 'TRUNCATE')
        OR has_table_privilege(current_user, table_name, 'REFERENCES')

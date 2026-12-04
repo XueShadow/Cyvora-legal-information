@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const checkDatabaseHealth = vi.hoisted(() => vi.fn());
 const checkRedisConnectivity = vi.hoisted(() => vi.fn());
+const isFeedbackRateLimitConfigured = vi.hoisted(() => vi.fn());
 const getFeedbackMailConfig = vi.hoisted(() => vi.fn());
 const checkNotificationWorkerHealth = vi.hoisted(() => vi.fn());
 const checkWorkerObservability = vi.hoisted(() => vi.fn());
@@ -11,7 +12,10 @@ vi.mock("@/lib/database", () => ({
   checkNotificationWorkerHealth,
   checkWorkerObservability,
 }));
-vi.mock("@/lib/feedback/rate-limit", () => ({ checkRedisConnectivity }));
+vi.mock("@/lib/feedback/rate-limit", () => ({
+  checkRedisConnectivity,
+  isFeedbackRateLimitConfigured,
+}));
 vi.mock("@/lib/feedback/mail", () => ({ getFeedbackMailConfig }));
 
 import { GET } from "@/app/api/health/route";
@@ -38,6 +42,7 @@ const freshWorker = {
 function configureReadyDependencies() {
   checkDatabaseHealth.mockResolvedValue(readyDatabase);
   checkRedisConnectivity.mockResolvedValue(true);
+  isFeedbackRateLimitConfigured.mockReturnValue(true);
   checkNotificationWorkerHealth.mockResolvedValue(readyWorkerDatabase);
   checkWorkerObservability.mockResolvedValue(freshWorker);
   getFeedbackMailConfig.mockReturnValue({ state: "configured" });
@@ -57,6 +62,7 @@ beforeEach(() => {
     permissions: "not_checked",
   });
   checkRedisConnectivity.mockResolvedValue(false);
+  isFeedbackRateLimitConfigured.mockReturnValue(false);
   checkNotificationWorkerHealth.mockResolvedValue({
     credentials: "missing",
     tls: "disabled",
@@ -107,6 +113,21 @@ describe("GET /api/health readiness", () => {
     expect(await response.json()).toMatchObject({
       status: "unavailable",
       checks: { redis: "unavailable" },
+    });
+  });
+
+  it("does not report ready when feedback rate limiting is not configured", async () => {
+    configureReadyDependencies();
+    isFeedbackRateLimitConfigured.mockReturnValue(false);
+
+    const response = await GET();
+    expect(response.status).toBe(503);
+    expect(await response.json()).toMatchObject({
+      status: "unavailable",
+      checks: {
+        redis: "ready",
+        feedbackRateLimit: "unavailable",
+      },
     });
   });
 
@@ -221,6 +242,7 @@ describe("GET /api/health readiness", () => {
           applicationPermissions: "ready",
         },
         redis: "ready",
+        feedbackRateLimit: "configured",
         notificationWorker: {
           credentials: "configured",
           databaseConnection: "ready",

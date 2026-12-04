@@ -4,12 +4,43 @@
 
 | Area | State |
 |---|---|
-| Repository implementation | Render Node Web Service and separate Cron Job are defined in `render.yaml`. |
-| Render Blueprint import | Attempted after the Blueprint fix was pushed. Render detected the root `render.yaml` but required payment information before continuing; no Blueprint instance or services were created, and full configuration validation remains incomplete. |
-| Supabase | The last recorded remote ledger has all five website migrations; migration 5 appears twice. It was not re-queried during this audit. Login credentials are not available in the repository. |
-| Supabase SMTP settings | The configured provider is Resend at `smtp.resend.com:465`, implicit TLS, username `resend`. The password is hidden in Supabase settings; the website's separate Nodemailer connection and live delivery are not verified. |
-| Upstash | Rate limiting is implemented; live connectivity and staging limits are not verified. |
-| Staging / production | Not deployed or verified. |
+| Repository implementation | The production Blueprint is `render.yaml`; staging-only definitions are prepared separately in `render.staging.yaml`. Neither staging service has been created. |
+| Render Blueprint import | An earlier import attempt stopped at Render's payment-information gate. No deployment was performed during this reconciliation. |
+| Supabase | Read-only ledger check returned 41 rows versus six local website migrations. Only version `20261203183328` matches exactly; 40 remote versions are absent from this repository's migration filenames, including the duplicate observability row and the role migration recorded as `20261204091134`. Six-role flags, four memberships, function boundaries, and zero direct private-table grants were verified remotely. No migration history was changed. |
+| Live Render health | Latest read-only check: `/api/health/live` returned 200; `/api/health` returned 503 (`unavailable`). It reported both database configurations `invalid`, TLS flags `enabled` but connections `not_checked`, Redis `unavailable`, SMTP settings `configured` (not authenticated or delivered), worker scheduler `unconfigured`, and heartbeat `unavailable`. |
+| Live feedback form | Read-only `GET /feedback` loads and explicitly warns that email delivery, database storage, or durable rate limiting is not configured. No submission was sent. |
+| Database authentication | Not verified from Render: current live health reports both database configurations `invalid`, with connections `not_checked`. Remote role flags allow LOGIN, but credentials were not inspected or tested. No database URL was present in the local environment. |
+| Resend / Upstash | Render health reports SMTP settings configured but does not test authentication or delivery. Redis health is unavailable; live Upstash connectivity is not verified. No explicitly approved test recipient was supplied, so no email was sent. |
+| Staging / deployment | No staging deployment or production deployment was performed. The live Render service is reachable but not ready. |
+
+The staging Blueprint is for review only. Its Web Service is `free`, but its
+Cron Job is explicitly `starter` and may incur charges. Do not import or
+provision either service under the current `$0/month` additional-spend limit.
+No isolated staging Supabase database or Upstash database is available, so
+staging must not point at production dependencies.
+
+## 2026-12-04 live remediation baseline
+
+The live service remains reachable at
+`https://cyvora-legal-information.onrender.com`. Read-only checks returned
+HTTP 200 for `/api/health/live` and HTTP 503 for `/api/health`.
+
+Latest read-only checks remain HTTP 200 for liveness, HTTP 503 for readiness,
+and HTTP 200 for `/feedback` and `/support`. Readiness currently reports both
+database configurations `invalid` and their TLS flags `enabled`; neither
+connection was checked. Redis is unavailable, SMTP is configured only, the
+scheduler is unconfigured, and the heartbeat is unavailable. These production
+observations do not verify staging readiness.
+
+The source and Blueprint agree on `DATABASE_URL`, `DATABASE_WORKER_URL`,
+`DATABASE_SSL`, `DATABASE_WORKER_SSL`, `UPSTASH_REDIS_REST_URL`,
+`UPSTASH_REDIS_REST_TOKEN`, the `SMTP_*` and recipient variables, and
+`NOTIFICATION_WORKER_*` variables.
+
+The staging configuration starts with `TRUSTED_PROXY=false` and
+`NOTIFICATION_WORKER_SCHEDULER=false`. Readiness now checks both live Redis
+connectivity and whether the feedback rate limiter is configured; a healthy
+Redis ping alone is insufficient. There is no CAPTCHA integration.
 
 Do not treat a successful local build or a valid environment-variable shape as
 proof that any external provider is operational.
@@ -57,9 +88,9 @@ Blueprint uses `sync: false` for operator-supplied values.
 |---|---|---|---|---|
 | `NODE_ENV` | Platform-managed | Yes | Yes | Node/Next runtime mode; Render should set production mode. |
 | `NEXT_PUBLIC_SITE_URL` | Yes | Yes | No | Canonical HTTPS website origin. |
-| `DATABASE_URL` | Yes | Yes | No | Dedicated application PostgreSQL login. |
+| `DATABASE_URL` | Yes | Yes | No | Dedicated `cyvora_app_login` PostgreSQL identity. |
 | `DATABASE_SSL` | Yes | Yes (`true`) | No | Require certificate-verified PostgreSQL TLS. |
-| `DATABASE_WORKER_URL` | Yes | Yes | Yes | Separate, non-privileged notification-worker login. |
+| `DATABASE_WORKER_URL` | Yes | Yes | Yes | Separate `cyvora_worker_login` notification-worker identity. |
 | `DATABASE_WORKER_SSL` | Yes | Yes (`true`) | Yes (`true`) | Require certificate-verified worker PostgreSQL TLS. |
 | `SMTP_HOST` | Yes | Yes | Yes | SMTP host from the configured provider. |
 | `SMTP_PORT` | Yes | Yes | Yes | Provider SMTP port (valid range `1`-`65535`). |
@@ -71,9 +102,9 @@ Blueprint uses `sync: false` for operator-supplied values.
 | `SECURITY_REPORT_TO_EMAIL` | Yes | Yes | Yes | Restricted security-report inbox; may be Gmail. |
 | `UPSTASH_REDIS_REST_URL` | Yes | Yes | No | Upstash HTTPS REST URL for rate limiting. |
 | `UPSTASH_REDIS_REST_TOKEN` | Yes, secret | Yes | No | Upstash server-side REST token. |
-| `TRUSTED_PROXY` | Yes | Yes | No | Boolean. Keep `false` until Render's forwarding behavior is verified. |
+| `TRUSTED_PROXY` | Yes | Yes | No | Boolean. Keep `false` until the staging forwarding chain is verified; feedback then remains fail-closed. |
 | `TRUSTED_PROXY_HOPS` | Conditional | Yes | No | Required when proxy trust is enabled; set only from verified forwarding-chain evidence. |
-| `NOTIFICATION_WORKER_SCHEDULER` | Yes | Yes | No | Operator assertion. Set `true` only after the actual Cron Job is created and exercised. |
+| `NOTIFICATION_WORKER_SCHEDULER` | Yes | Yes | No | Keep `false` initially. Set `true` only after the staging Cron Job is scheduled and independently exercised. |
 | `NOTIFICATION_WORKER_HEARTBEAT_MAX_AGE_MINUTES` | Yes | Yes | No | Maximum age for a successful worker heartbeat; use 30 unless operations require another value. |
 | `GITHUB_REPOSITORY` | Optional | Yes | No | Release lookup repository; defaults to `XueShadow/Cyvora`. |
 | `GITHUB_API_TOKEN` | Optional, secret | Yes | No | Optional server-only GitHub API token. |
@@ -102,18 +133,45 @@ database as part of this deployment. Configure separate server-side connection
 strings for the application and worker. Do not use `postgres`,
 `supabase_admin`, or `service_role`.
 
-The app login must execute the two persistence functions and notification
-status update, but must not claim jobs or directly access private tables. The
-worker login must claim/update jobs and record heartbeats, but must not persist
-submissions or directly access private tables. TLS certificate verification is
-enabled in both pools.
+`DATABASE_URL` must use `cyvora_app_login`, which executes the two persistence
+functions and notification status update only. `DATABASE_WORKER_URL` must use
+the distinct `cyvora_worker_login`, which claims/updates notifications,
+records heartbeats, and reads worker-health telemetry but cannot persist
+submissions. Neither identity can directly access private tables. TLS
+certificate verification is enabled in both pools.
 
-The last recorded remote ledger lists versions `20261203183328`,
-`20261203185623`, `20261203192053`, `20261203195504`, `20261203201528`, and
-`20261203202105`. The last two both name
-`202612040005_worker_observability`. No current remote query was available in
-this audit; do not repair, remove, or rerun either entry without a current
-schema/ledger comparison, backup confirmation, dry run, and explicit approval.
+Use the exact usernames `cyvora_app_login` and `cyvora_worker_login` with a
+direct Supabase connection, or append `.<project-ref>` to each username when
+using the Supabase session pooler. Use the host, port, and database from the
+Supabase connection details and URL-encode the existing password. Keep the URLs
+separate. Set `DATABASE_SSL=true` and `DATABASE_WORKER_SSL=true`; both pools
+verify certificates with `rejectUnauthorized: true`. `sslmode=require` and
+`sslmode=verify-full` are accepted in a supplied URI but removed before pool
+creation so URI options cannot replace the verified TLS settings. Insecure or
+unsupported TLS URI options are rejected.
+
+The read-only remote ledger has 41 rows; the website repository has six local
+migrations, with only one exact version match. The other 34 remote application
+history rows are not present in this website-only repository, and the website
+rows include a duplicate observability entry plus version mismatches, including
+`20261204091134` for the role migration. The inspected Supabase CLI comparison
+returns a `missing-local` error for this state, and `db push` exits before
+applying local SQL; it does not reapply migrations here. The CLI executable is
+not installed locally, so this conclusion comes from the read-only ledger and
+the inspected CLI implementation, not a local CLI run. CI only performs a
+disposable local PostgreSQL replay. Do not run production `db push`,
+`--include-all`, or `migration repair` from this subrepository. Preserve the
+remote schema and migration ledger; a future CLI workflow needs complete
+history alignment and a staging rehearsal.
+
+The forward role migration is already applied remotely. Do not reapply it to
+resolve filename/version differences. The live service still lacks both
+database URL values, so authentication as the dedicated identities has not
+been verified.
+
+See [DATABASE_MIGRATIONS.md](./DATABASE_MIGRATIONS.md) for the read-only
+ledger reconciliation, verification queries, expected
+role/function/table-permission results, and non-destructive guardrails.
 
 ## SMTP provider and recipients
 
@@ -171,6 +229,12 @@ notifications, and terminal notification failures. Never include report
 descriptions, connection strings, or SMTP credentials in alerts.
 
 ## Staging procedure
+
+The operator-only staging setup instructions and exact staged Blueprint are in
+[`STAGING_SETUP_GUIDE.md`](./STAGING_SETUP_GUIDE.md) and
+[`render.staging.yaml`](../render.staging.yaml). Under the current zero-cost
+constraint, do not create or import those services: the Cron Job is a paid
+plan, and no isolated staging database or Redis database exists.
 
 1. Use a staging origin and synthetic-only data.
 2. Configure Supabase app/worker logins without changing migration history.

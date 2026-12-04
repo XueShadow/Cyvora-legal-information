@@ -5,7 +5,10 @@ import {
   checkWorkerObservability,
 } from "@/lib/database";
 import { getFeedbackMailConfig } from "@/lib/feedback/mail";
-import { checkRedisConnectivity } from "@/lib/feedback/rate-limit";
+import {
+  checkRedisConnectivity,
+  isFeedbackRateLimitConfigured,
+} from "@/lib/feedback/rate-limit";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -17,6 +20,7 @@ export async function GET() {
     checkNotificationWorkerHealth(),
     checkWorkerObservability(),
   ]);
+  const rateLimitConfigured = isFeedbackRateLimitConfigured();
   const feedbackMail = getFeedbackMailConfig("feedback").state;
   const securityMail = getFeedbackMailConfig("security").state;
   const scheduler = process.env.NOTIFICATION_WORKER_SCHEDULER === "true"
@@ -29,6 +33,7 @@ export async function GET() {
     database.schema === "ready" &&
     database.permissions === "ready" &&
     redisReady &&
+    rateLimitConfigured &&
     feedbackMail === "configured" &&
     securityMail === "configured";
   const workerReady =
@@ -46,9 +51,10 @@ export async function GET() {
     database.connection === "invalid" ||
     database.connection === "unavailable" ||
     database.connection === "not_checked";
+  const feedbackInfrastructureUnavailable = !redisReady || !rateLimitConfigured;
   const status = ready
     ? "ready"
-    : databaseUnavailable || !redisReady
+    : databaseUnavailable || feedbackInfrastructureUnavailable
       ? "unavailable"
       : "degraded";
 
@@ -64,6 +70,7 @@ export async function GET() {
           applicationPermissions: database.permissions,
         },
         redis: redisReady ? "ready" : "unavailable",
+        feedbackRateLimit: rateLimitConfigured ? "configured" : "unavailable",
         smtp: {
           feedback: feedbackMail,
           security: securityMail,

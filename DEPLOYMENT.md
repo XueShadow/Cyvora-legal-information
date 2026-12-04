@@ -30,9 +30,10 @@ establish that a service is live.
 - Notification processing: separate Render Cron Job, every five minutes, using
   `DATABASE_WORKER_URL` only.
 - Both connection strings must target the Cyvora Supabase PostgreSQL project.
-  Use the `cyvora_website_app_login` role for `DATABASE_URL` and the separate
-  `cyvora_website_worker_login` role for `DATABASE_WORKER_URL`; never use
-  `postgres`, `service_role`, or another privileged Supabase identity.
+  Use the dedicated `cyvora_app_login` identity for `DATABASE_URL` and the
+  separate `cyvora_worker_login` identity for `DATABASE_WORKER_URL`; never use
+  the NOLOGIN shell roles, `postgres`, `service_role`, or another privileged
+  Supabase identity.
 - The canonical website database migrations are in the Cyvora backend
   repository's [`supabase/migrations/`](https://github.com/XueShadow/Cyvora/tree/main/supabase/migrations)
   directory. This standalone website repository keeps mirrored copies for its

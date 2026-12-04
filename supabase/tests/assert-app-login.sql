@@ -25,8 +25,16 @@ BEGIN
     current_user,
     'public.cyvora_claim_notifications(integer)',
     'EXECUTE'
+  ) OR has_function_privilege(
+    current_user,
+    'public.cyvora_record_worker_heartbeat(timestamp with time zone,timestamp with time zone,character varying)',
+    'EXECUTE'
+  ) OR has_function_privilege(
+    current_user,
+    'public.cyvora_get_worker_health(integer)',
+    'EXECUTE'
   ) THEN
-    RAISE EXCEPTION 'application login can claim notifications';
+    RAISE EXCEPTION 'application login can execute a worker-only function';
   END IF;
   IF has_any_column_privilege(current_user, 'public.website_feedback_submissions', 'SELECT')
      OR has_table_privilege(current_user, 'public.website_feedback_submissions', 'INSERT')

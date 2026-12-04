@@ -1,22 +1,31 @@
 import nodemailer from "nodemailer";
 import pg from "pg";
 import { readSmtpConfiguration } from "./smtp-config.mjs";
-import { isPrivilegedDatabaseIdentity, sameDatabaseLoginIdentity } from "../src/lib/database-identity.mjs";
+import {
+  WORKER_DATABASE_LOGIN_ROLE,
+  isExpectedDatabaseLoginRole,
+  isPrivilegedDatabaseIdentity,
+  normalizePostgresUrlForVerifiedTls,
+  sameDatabaseLoginIdentity,
+} from "../src/lib/database-identity.mjs";
 
 const databaseUrl = process.env.DATABASE_WORKER_URL?.trim();
 if (!databaseUrl) {
   console.error("DATABASE_WORKER_URL is not configured.");
   process.exit(2);
 }
+let verifiedDatabaseUrl;
 try {
   const parsed = new URL(databaseUrl);
+  verifiedDatabaseUrl = normalizePostgresUrlForVerifiedTls(databaseUrl);
   if (!["postgres:", "postgresql:"].includes(parsed.protocol) ||
-      !parsed.hostname || !parsed.username || !parsed.password || !parsed.pathname) {
+      !parsed.hostname || !parsed.username || !parsed.password || !parsed.pathname.slice(1) ||
+      verifiedDatabaseUrl === null) {
     throw new Error("Invalid");
   }
   if (isPrivilegedDatabaseIdentity(parsed.username) ||
-      parsed.searchParams.get("sslmode")?.toLowerCase() === "disable") {
-    throw new Error("Privileged");
+      !isExpectedDatabaseLoginRole(parsed.username, WORKER_DATABASE_LOGIN_ROLE)) {
+    throw new Error("Unexpected identity");
   }
   const applicationUrl = process.env.DATABASE_URL?.trim();
   if (applicationUrl &&
@@ -24,7 +33,7 @@ try {
     throw new Error("Shared identity");
   }
 } catch {
-  console.error("DATABASE_WORKER_URL is invalid or uses a privileged identity.");
+  console.error("DATABASE_WORKER_URL is invalid or does not use the dedicated worker login identity.");
   process.exit(2);
 }
 if (process.env.DATABASE_WORKER_SSL !== "true") {
@@ -48,7 +57,7 @@ if (smtpConfiguration.invalid.length || !smtpConfiguration.config) {
 const smtp = smtpConfiguration.config;
 
 const pool = new pg.Pool({
-  connectionString: databaseUrl,
+  connectionString: verifiedDatabaseUrl,
   connectionTimeoutMillis: 5000,
   statement_timeout: 5000,
   ssl: { rejectUnauthorized: true },
@@ -99,12 +108,31 @@ try {
        has_function_privilege(current_user, 'public.cyvora_claim_notifications(integer)', 'EXECUTE') AS can_claim,
        has_function_privilege(current_user, 'public.cyvora_update_notification(character varying,character varying,character varying)', 'EXECUTE') AS can_update,
        has_function_privilege(current_user, 'public.cyvora_record_worker_heartbeat(timestamp with time zone,timestamp with time zone,character varying)', 'EXECUTE') AS can_heartbeat,
+       has_function_privilege(current_user, 'public.cyvora_get_worker_health(integer)', 'EXECUTE') AS can_worker_health,
        has_function_privilege(current_user, 'public.cyvora_persist_feedback(uuid,character varying,character varying,character varying,character varying,character varying,character varying,character varying,character varying,character varying,smallint)', 'EXECUTE') AS can_persist_feedback,
-       has_function_privilege(current_user, 'public.cyvora_persist_security_report(uuid,character varying,character varying,character varying,character varying,character varying,character varying,character varying,character varying)', 'EXECUTE') AS can_persist_security`
+       has_function_privilege(current_user, 'public.cyvora_persist_security_report(uuid,character varying,character varying,character varying,character varying,character varying,character varying,character varying,character varying)', 'EXECUTE') AS can_persist_security,
+       EXISTS (
+         SELECT 1
+         FROM (VALUES
+           ('public.website_feedback_submissions'),
+           ('public.website_security_reports'),
+           ('public.website_submission_notifications'),
+           ('public.website_worker_heartbeat')
+         ) AS private_tables(table_name)
+         WHERE has_any_column_privilege(current_user, table_name, 'SELECT')
+            OR has_any_column_privilege(current_user, table_name, 'INSERT')
+            OR has_any_column_privilege(current_user, table_name, 'UPDATE')
+            OR has_any_column_privilege(current_user, table_name, 'REFERENCES')
+            OR has_table_privilege(current_user, table_name, 'DELETE')
+            OR has_table_privilege(current_user, table_name, 'TRUNCATE')
+            OR has_table_privilege(current_user, table_name, 'TRIGGER')
+       ) AS has_direct_private_table_access`
   );
   const privileges = privilegeResult.rows[0];
   if (!privileges?.can_claim || !privileges?.can_update || !privileges?.can_heartbeat ||
-      privileges?.can_persist_feedback || privileges?.can_persist_security) {
+      !privileges?.can_worker_health ||
+      privileges?.can_persist_feedback || privileges?.can_persist_security ||
+      privileges?.has_direct_private_table_access) {
     console.error("Notification worker database privileges are incorrect.");
     process.exit(2);
   }
@@ -162,7 +190,7 @@ try {
         [row.public_reference],
       );
       accepted++;
-    } catch {
+    } catch (error) {
       const errorCode = safeErrorCode(error);
       console.error("Notification SMTP attempt failed.", errorCode);
       await pool.query(

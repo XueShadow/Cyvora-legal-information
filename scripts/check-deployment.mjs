@@ -1,5 +1,12 @@
 import { readSmtpConfiguration } from "./smtp-config.mjs";
-import { isPrivilegedDatabaseIdentity, sameDatabaseLoginIdentity } from "../src/lib/database-identity.mjs";
+import {
+  APP_DATABASE_LOGIN_ROLE,
+  WORKER_DATABASE_LOGIN_ROLE,
+  isExpectedDatabaseLoginRole,
+  isPrivilegedDatabaseIdentity,
+  normalizePostgresUrlForVerifiedTls,
+  sameDatabaseLoginIdentity,
+} from "../src/lib/database-identity.mjs";
 
 const missing = [];
 const invalid = [];
@@ -18,7 +25,7 @@ function isEmail(value) {
   return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value);
 }
 
-function parseDatabaseUrl(name, value) {
+function parseDatabaseUrl(name, value, expectedRole) {
   if (!value) return null;
   try {
     const url = new URL(value);
@@ -29,9 +36,11 @@ function parseDatabaseUrl(name, value) {
     }
     if (isPrivilegedDatabaseIdentity(url.username)) {
       invalid.push(`${name} must not use a privileged database identity.`);
+    } else if (!isExpectedDatabaseLoginRole(url.username, expectedRole)) {
+      invalid.push(`${name} must use the ${expectedRole} login role.`);
     }
-    if (url.searchParams.get("sslmode")?.toLowerCase() === "disable") {
-      invalid.push(`${name} must not disable PostgreSQL TLS.`);
+    if (normalizePostgresUrlForVerifiedTls(value) === null) {
+      invalid.push(`${name} must not use insecure or unsupported PostgreSQL TLS URL options.`);
     }
     if (looksLikePlaceholder(url.username) || looksLikePlaceholder(url.password)) {
       invalid.push(`${name} still contains placeholder credentials.`);
@@ -67,8 +76,16 @@ if (siteUrl) {
   }
 }
 
-const appUrl = parseDatabaseUrl("DATABASE_URL", read("DATABASE_URL"));
-const workerUrl = parseDatabaseUrl("DATABASE_WORKER_URL", read("DATABASE_WORKER_URL"));
+const appUrl = parseDatabaseUrl(
+  "DATABASE_URL",
+  read("DATABASE_URL"),
+  APP_DATABASE_LOGIN_ROLE,
+);
+const workerUrl = parseDatabaseUrl(
+  "DATABASE_WORKER_URL",
+  read("DATABASE_WORKER_URL"),
+  WORKER_DATABASE_LOGIN_ROLE,
+);
 requireTrue("DATABASE_SSL");
 requireTrue("DATABASE_WORKER_SSL");
 if (appUrl && workerUrl &&

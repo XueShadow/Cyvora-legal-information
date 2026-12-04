@@ -1,0 +1,84 @@
+services:
+  - type: web
+    name: cyvora-website-staging
+    runtime: node
+    repo: https://github.com/XueShadow/Cyvora-legal-information.git
+    branch: main
+    plan: free
+    buildCommand: npm ci && npm run check:deployment && npm run build
+    startCommand: npm start
+    healthCheckPath: /api/health/live
+    envVars:
+      - key: NEXT_PUBLIC_SITE_URL
+        sync: false
+      - key: DATABASE_URL
+        sync: false
+      - key: DATABASE_SSL
+        value: "true"
+      - key: DATABASE_WORKER_URL
+        sync: false
+      - key: DATABASE_WORKER_SSL
+        value: "true"
+      - key: SMTP_HOST
+        value: smtp.resend.com
+      - key: SMTP_PORT
+        value: "465"
+      - key: SMTP_SECURE
+        value: "true"
+      - key: SMTP_USER
+        value: resend
+      - key: SMTP_PASSWORD
+        sync: false
+      - key: FEEDBACK_FROM_EMAIL
+        sync: false
+      - key: FEEDBACK_TO_EMAIL
+        sync: false
+      - key: SECURITY_REPORT_TO_EMAIL
+        sync: false
+      - key: UPSTASH_REDIS_REST_URL
+        sync: false
+      - key: UPSTASH_REDIS_REST_TOKEN
+        sync: false
+      - key: TRUSTED_PROXY
+        value: "false"
+      - key: NOTIFICATION_WORKER_SCHEDULER
+        value: "false"
+      - key: NOTIFICATION_WORKER_HEARTBEAT_MAX_AGE_MINUTES
+        value: "30"
+      - key: GITHUB_REPOSITORY
+        value: "XueShadow/Cyvora"
+      - key: CSP_ENFORCE
+        value: "false"
+      - key: HSTS_ENABLED
+        value: "false"
+
+  - type: cron
+    name: cyvora-notification-worker-staging
+    runtime: node
+    repo: https://github.com/XueShadow/Cyvora-legal-information.git
+    branch: main
+    plan: starter
+    buildCommand: npm ci
+    schedule: "*/5 * * * *"
+    startCommand: node scripts/retry-notifications.mjs
+    envVars:
+      - key: DATABASE_WORKER_URL
+        sync: false
+      - key: DATABASE_WORKER_SSL
+        value: "true"
+      - key: SMTP_HOST
+        value: smtp.resend.com
+      - key: SMTP_PORT
+        value: "465"
+      - key: SMTP_SECURE
+        value: "true"
+      - key: SMTP_USER
+        value: resend
+      - key: SMTP_PASSWORD
+        sync: false
+      - key: FEEDBACK_FROM_EMAIL
+        sync: false
+      - key: FEEDBACK_TO_EMAIL
+        sync: false
+      - key: SECURITY_REPORT_TO_EMAIL
+        sync: false

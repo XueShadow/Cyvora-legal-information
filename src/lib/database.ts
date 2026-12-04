@@ -1,7 +1,14 @@
 import { Pool, type PoolClient } from "pg";
 import { randomUUID } from "node:crypto";
 import type { FeedbackSubmission } from "@/lib/feedback/schema";
-import { isPrivilegedDatabaseIdentity, sameDatabaseLoginIdentity } from "@/lib/database-identity.mjs";
+import {
+  APP_DATABASE_LOGIN_ROLE,
+  WORKER_DATABASE_LOGIN_ROLE,
+  isExpectedDatabaseLoginRole,
+  isPrivilegedDatabaseIdentity,
+  normalizePostgresUrlForVerifiedTls,
+  sameDatabaseLoginIdentity,
+} from "@/lib/database-identity.mjs";
 
 export type DatabaseConfigResult =
   | { state: "configured"; url: string }
@@ -29,20 +36,24 @@ export function getDatabaseConfig(): DatabaseConfigResult {
   if (!url) return { state: "missing" };
   try {
     const parsed = new URL(url);
+    const certificateVerifiedUrl = normalizePostgresUrlForVerifiedTls(url);
     if (!["postgres:", "postgresql:"].includes(parsed.protocol)) {
       return { state: "invalid" };
     }
-    if (!parsed.hostname || !parsed.username || !parsed.password) {
+    if (!parsed.hostname || !parsed.username || !parsed.password || !parsed.pathname.slice(1)) {
       return { state: "invalid" };
     }
     if (isPrivilegedDatabaseIdentity(parsed.username) ||
-        parsed.searchParams.get("sslmode")?.toLowerCase() === "disable") {
+        !isExpectedDatabaseLoginRole(parsed.username, APP_DATABASE_LOGIN_ROLE) ||
+        ((parsed.searchParams.has("sslmode") || parsed.searchParams.has("ssl")) &&
+          process.env.DATABASE_SSL !== "true") ||
+        certificateVerifiedUrl === null) {
       return { state: "invalid" };
     }
+    return { state: "configured", url: certificateVerifiedUrl };
   } catch {
     return { state: "invalid" };
   }
-  return { state: "configured", url };
 }
 
 export function getDatabasePool(): Pool | null {
@@ -62,53 +73,40 @@ export function getDatabasePool(): Pool | null {
   return pool;
 }
 
-export async function checkNotificationWorkerHealth(): Promise<WorkerDatabaseHealth> {
+function getWorkerDatabaseConfig(): DatabaseConfigResult {
   const url = process.env.DATABASE_WORKER_URL?.trim();
-  if (!url) {
-    return {
-      credentials: "missing",
-      tls: process.env.DATABASE_WORKER_SSL === "true" ? "enabled" : "disabled",
-      connection: "not_checked",
-      permissions: "not_checked",
-    };
-  }
-  if (process.env.DATABASE_WORKER_SSL !== "true") {
-    return {
-      credentials: "invalid",
-      tls: "disabled",
-      connection: "not_checked",
-      permissions: "not_checked",
-    };
-  }
-
-  let parsed: URL;
+  if (!url) return { state: "missing" };
+  if (process.env.DATABASE_WORKER_SSL !== "true") return { state: "invalid" };
   try {
-    parsed = new URL(url);
+    const parsed = new URL(url);
+    const certificateVerifiedUrl = normalizePostgresUrlForVerifiedTls(url);
     if (!["postgres:", "postgresql:"].includes(parsed.protocol) ||
-        !parsed.hostname || !parsed.username || !parsed.password || !parsed.pathname ||
+        !parsed.hostname || !parsed.username || !parsed.password || !parsed.pathname.slice(1) ||
         isPrivilegedDatabaseIdentity(parsed.username) ||
-        parsed.searchParams.get("sslmode")?.toLowerCase() === "disable") {
-      throw new Error("Invalid worker database identity");
+        !isExpectedDatabaseLoginRole(parsed.username, WORKER_DATABASE_LOGIN_ROLE) ||
+        certificateVerifiedUrl === null) {
+      return { state: "invalid" };
     }
     const appConfig = getDatabaseConfig();
     if (
       appConfig.state === "configured" &&
       sameDatabaseLoginIdentity(new URL(appConfig.url).username, parsed.username)
     ) {
-      throw new Error("Application and worker identities must differ");
+      return { state: "invalid" };
     }
+    return { state: "configured", url: certificateVerifiedUrl };
   } catch {
-    return {
-      credentials: "invalid",
-      tls: "enabled",
-      connection: "not_checked",
-      permissions: "not_checked",
-    };
+    return { state: "invalid" };
   }
+}
 
+function getWorkerDatabasePool(
+  config: DatabaseConfigResult = getWorkerDatabaseConfig(),
+): Pool | null {
+  if (config.state !== "configured") return null;
   if (!workerPool) {
     workerPool = new Pool({
-      connectionString: url,
+      connectionString: config.url,
       connectionTimeoutMillis: 5_000,
       idleTimeoutMillis: 30_000,
       max: 2,
@@ -116,9 +114,41 @@ export async function checkNotificationWorkerHealth(): Promise<WorkerDatabaseHea
       statement_timeout: 5_000,
     });
   }
+  return workerPool;
+}
+
+export async function checkNotificationWorkerHealth(): Promise<WorkerDatabaseHealth> {
+  const config = getWorkerDatabaseConfig();
+  const tls = process.env.DATABASE_WORKER_SSL === "true" ? "enabled" : "disabled";
+  if (config.state === "missing") {
+    return {
+      credentials: "missing",
+      tls,
+      connection: "not_checked",
+      permissions: "not_checked",
+    };
+  }
+  if (config.state === "invalid") {
+    return {
+      credentials: "invalid",
+      tls,
+      connection: "not_checked",
+      permissions: "not_checked",
+    };
+  }
+
+  const database = getWorkerDatabasePool(config);
+  if (!database) {
+    return {
+      credentials: "configured",
+      tls: "enabled",
+      connection: "unavailable",
+      permissions: "not_checked",
+    };
+  }
 
   try {
-    await workerPool.query("SELECT 1");
+    await database.query("SELECT 1");
   } catch {
     return {
       credentials: "configured",
@@ -129,7 +159,7 @@ export async function checkNotificationWorkerHealth(): Promise<WorkerDatabaseHea
   }
 
   try {
-    const result = await workerPool.query(
+    const result = await database.query(
       `SELECT has_function_privilege(
          current_user,
          'public.cyvora_claim_notifications(integer)',
@@ -147,6 +177,11 @@ export async function checkNotificationWorkerHealth(): Promise<WorkerDatabaseHea
        ) AS can_heartbeat,
        has_function_privilege(
          current_user,
+         'public.cyvora_get_worker_health(integer)',
+         'EXECUTE'
+       ) AS can_worker_health,
+       has_function_privilege(
+         current_user,
          'public.cyvora_persist_feedback(uuid,character varying,character varying,character varying,character varying,character varying,character varying,character varying,character varying,character varying,smallint)',
          'EXECUTE'
        ) AS can_persist_feedback,
@@ -155,19 +190,22 @@ export async function checkNotificationWorkerHealth(): Promise<WorkerDatabaseHea
          'public.cyvora_persist_security_report(uuid,character varying,character varying,character varying,character varying,character varying,character varying,character varying,character varying)',
          'EXECUTE'
        ) AS can_persist_security,
-       has_any_column_privilege(current_user, 'public.website_feedback_submissions', 'SELECT')
-         OR has_table_privilege(current_user, 'public.website_feedback_submissions', 'INSERT')
-         OR has_table_privilege(current_user, 'public.website_feedback_submissions', 'UPDATE')
-         OR has_table_privilege(current_user, 'public.website_feedback_submissions', 'DELETE')
-         OR has_any_column_privilege(current_user, 'public.website_security_reports', 'SELECT')
-         OR has_table_privilege(current_user, 'public.website_security_reports', 'INSERT')
-         OR has_table_privilege(current_user, 'public.website_security_reports', 'UPDATE')
-         OR has_table_privilege(current_user, 'public.website_security_reports', 'DELETE')
-         OR has_any_column_privilege(current_user, 'public.website_submission_notifications', 'SELECT')
-         OR has_table_privilege(current_user, 'public.website_submission_notifications', 'INSERT')
-         OR has_table_privilege(current_user, 'public.website_submission_notifications', 'UPDATE')
-         OR has_table_privilege(current_user, 'public.website_submission_notifications', 'DELETE')
-         AS has_direct_private_table_access`
+       EXISTS (
+         SELECT 1
+         FROM (VALUES
+           ('public.website_feedback_submissions'),
+           ('public.website_security_reports'),
+           ('public.website_submission_notifications'),
+           ('public.website_worker_heartbeat')
+         ) AS private_tables(table_name)
+         WHERE has_any_column_privilege(current_user, table_name, 'SELECT')
+            OR has_any_column_privilege(current_user, table_name, 'INSERT')
+            OR has_any_column_privilege(current_user, table_name, 'UPDATE')
+            OR has_any_column_privilege(current_user, table_name, 'REFERENCES')
+            OR has_table_privilege(current_user, table_name, 'DELETE')
+            OR has_table_privilege(current_user, table_name, 'TRUNCATE')
+            OR has_table_privilege(current_user, table_name, 'TRIGGER')
+       ) AS has_direct_private_table_access`
     );
     const row = result.rows[0];
     if (!row) {
@@ -183,6 +221,7 @@ export async function checkNotificationWorkerHealth(): Promise<WorkerDatabaseHea
       tls: "enabled",
       connection: "ready",
       permissions: row.can_claim && row.can_update && row.can_heartbeat &&
+          row.can_worker_health &&
           !row.can_persist_feedback && !row.can_persist_security &&
           !row.has_direct_private_table_access
         ? "ready"
@@ -243,10 +282,13 @@ export async function checkDatabaseHealth(): Promise<ApplicationDatabaseHealth> 
       `SELECT to_regclass('public.website_feedback_submissions') AS feedback_table,
               to_regclass('public.website_security_reports') AS security_table,
               to_regclass('public.website_submission_notifications') AS notification_table,
+              to_regclass('public.website_worker_heartbeat') AS heartbeat_table,
               to_regprocedure('public.cyvora_persist_feedback(uuid,character varying,character varying,character varying,character varying,character varying,character varying,character varying,character varying,character varying,smallint)') AS persist_feedback,
               to_regprocedure('public.cyvora_persist_security_report(uuid,character varying,character varying,character varying,character varying,character varying,character varying,character varying,character varying)') AS persist_security,
               to_regprocedure('public.cyvora_update_notification(character varying,character varying,character varying)') AS update_notification,
-              to_regprocedure('public.cyvora_claim_notifications(integer)') AS claim_notifications`
+              to_regprocedure('public.cyvora_claim_notifications(integer)') AS claim_notifications,
+              to_regprocedure('public.cyvora_record_worker_heartbeat(timestamp with time zone,timestamp with time zone,character varying)') AS record_heartbeat,
+              to_regprocedure('public.cyvora_get_worker_health(integer)') AS worker_health`
     );
     const row = result.rows[0];
     schemaReady = Boolean(row && Object.values(row).every((value) => value !== null));
@@ -274,19 +316,24 @@ export async function checkDatabaseHealth(): Promise<ApplicationDatabaseHealth> 
          has_function_privilege(current_user, 'public.cyvora_persist_security_report(uuid,character varying,character varying,character varying,character varying,character varying,character varying,character varying,character varying)', 'EXECUTE') AS can_persist_security,
          has_function_privilege(current_user, 'public.cyvora_update_notification(character varying,character varying,character varying)', 'EXECUTE') AS can_update,
          has_function_privilege(current_user, 'public.cyvora_claim_notifications(integer)', 'EXECUTE') AS can_claim,
-         has_any_column_privilege(current_user, 'public.website_feedback_submissions', 'SELECT')
-           OR has_table_privilege(current_user, 'public.website_feedback_submissions', 'INSERT')
-           OR has_table_privilege(current_user, 'public.website_feedback_submissions', 'UPDATE')
-           OR has_table_privilege(current_user, 'public.website_feedback_submissions', 'DELETE')
-           OR has_any_column_privilege(current_user, 'public.website_security_reports', 'SELECT')
-           OR has_table_privilege(current_user, 'public.website_security_reports', 'INSERT')
-           OR has_table_privilege(current_user, 'public.website_security_reports', 'UPDATE')
-           OR has_table_privilege(current_user, 'public.website_security_reports', 'DELETE')
-           OR has_any_column_privilege(current_user, 'public.website_submission_notifications', 'SELECT')
-           OR has_table_privilege(current_user, 'public.website_submission_notifications', 'INSERT')
-           OR has_table_privilege(current_user, 'public.website_submission_notifications', 'UPDATE')
-           OR has_table_privilege(current_user, 'public.website_submission_notifications', 'DELETE')
-           AS has_direct_private_table_access`
+         has_function_privilege(current_user, 'public.cyvora_record_worker_heartbeat(timestamp with time zone,timestamp with time zone,character varying)', 'EXECUTE') AS can_heartbeat,
+         has_function_privilege(current_user, 'public.cyvora_get_worker_health(integer)', 'EXECUTE') AS can_worker_health,
+         EXISTS (
+           SELECT 1
+           FROM (VALUES
+             ('public.website_feedback_submissions'),
+             ('public.website_security_reports'),
+             ('public.website_submission_notifications'),
+             ('public.website_worker_heartbeat')
+           ) AS private_tables(table_name)
+           WHERE has_any_column_privilege(current_user, table_name, 'SELECT')
+              OR has_any_column_privilege(current_user, table_name, 'INSERT')
+              OR has_any_column_privilege(current_user, table_name, 'UPDATE')
+              OR has_any_column_privilege(current_user, table_name, 'REFERENCES')
+              OR has_table_privilege(current_user, table_name, 'DELETE')
+              OR has_table_privilege(current_user, table_name, 'TRUNCATE')
+              OR has_table_privilege(current_user, table_name, 'TRIGGER')
+         ) AS has_direct_private_table_access`
     );
     const appPrivileges = privileges.rows[0];
     return {
@@ -297,6 +344,8 @@ export async function checkDatabaseHealth(): Promise<ApplicationDatabaseHealth> 
           appPrivileges?.can_persist_security &&
           appPrivileges?.can_update &&
           !appPrivileges?.can_claim &&
+          !appPrivileges?.can_heartbeat &&
+          !appPrivileges?.can_worker_health &&
           !appPrivileges?.has_direct_private_table_access
         ? "ready"
         : "failed",
@@ -326,7 +375,7 @@ export type WorkerObservability =
     };
 
 export async function checkWorkerObservability(): Promise<WorkerObservability> {
-  const database = getDatabasePool();
+  const database = getWorkerDatabasePool();
   const unavailable = {
     state: "unavailable" as const,
     lastExecution: "unknown" as const,

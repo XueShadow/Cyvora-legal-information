@@ -9,6 +9,7 @@ const canonicalOrder = [
   "202612040003_notification_terminal_and_worker_role.sql",
   "202612040004_worker_role_inheritance.sql",
   "202612040005_worker_observability.sql",
+  "202612040006_reconcile_database_login_roles.sql",
 ];
 
 const websiteRoot = resolve(dirname(fileURLToPath(import.meta.url)), "..");
@@ -84,6 +85,17 @@ const stages = [
       "cyvora_record_worker_heartbeat",
       "cyvora_get_worker_health",
       "REVOKE ALL ON FUNCTION public.cyvora_get_worker_health",
+    ],
+  },
+  {
+    file: canonicalOrder[5],
+    prerequisites: [
+      "CREATE ROLE cyvora_app_login",
+      "CREATE ROLE cyvora_worker_login",
+      "ALTER ROLE cyvora_website_app_login",
+      "ALTER ROLE cyvora_website_worker_login",
+      "REVOKE ALL ON TABLE",
+      "TO cyvora_website_notification_worker",
     ],
   },
 ];
