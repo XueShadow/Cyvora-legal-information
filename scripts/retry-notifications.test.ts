@@ -40,6 +40,16 @@ describe("notification worker startup requirements", () => {
     expect(`${result.stdout}${result.stderr}`).not.toContain("fixture");
   });
 
+  it("rejects a privileged Supabase pooler identity before connecting", () => {
+    const result = runWorker({
+      DATABASE_WORKER_URL: databaseUrl("service_role.projectref", "fixture"),
+      DATABASE_WORKER_SSL: "true",
+    });
+    expect(result.status).toBe(2);
+    expect(result.stderr).toContain("DATABASE_WORKER_URL is invalid or uses a privileged identity.");
+    expect(`${result.stdout}${result.stderr}`).not.toContain("fixture");
+  });
+
   it("rejects malformed custom SMTP configuration without printing credentials", () => {
     const result = runWorker({
       DATABASE_WORKER_URL: databaseUrl("cyvora_worker", "fixture"),

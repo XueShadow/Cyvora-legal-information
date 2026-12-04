@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { getDatabaseConfig } from "@/lib/database";
+import { getDatabaseConfig, getDatabasePool } from "@/lib/database";
 
 afterEach(() => {
   vi.unstubAllEnvs();
@@ -24,5 +24,28 @@ describe("database configuration", () => {
 
     vi.stubEnv("DATABASE_URL", "postgresql://service_role:password@localhost/cyvora");
     expect(getDatabaseConfig()).toEqual({ state: "invalid" });
+
+    vi.stubEnv("DATABASE_URL", "postgresql://postgres.projectref:password@pooler.supabase.com/cyvora");
+    expect(getDatabaseConfig()).toEqual({ state: "invalid" });
+
+    vi.stubEnv("DATABASE_URL", "postgresql://service_role.projectref:password@pooler.supabase.com/cyvora");
+    expect(getDatabaseConfig()).toEqual({ state: "invalid" });
+
+    vi.stubEnv("DATABASE_URL", "postgresql://cyvora_website_app_login.projectref:password@pooler.supabase.com/cyvora?sslmode=require");
+    expect(getDatabaseConfig()).toEqual({
+      state: "configured",
+      url: "postgresql://cyvora_website_app_login.projectref:password@pooler.supabase.com/cyvora?sslmode=require",
+    });
+
+    vi.stubEnv("DATABASE_URL", "postgresql://cyvora_app:password@localhost/cyvora?sslmode=disable");
+    expect(getDatabaseConfig()).toEqual({ state: "invalid" });
+  });
+
+  it("does not create a production pool when TLS is disabled", () => {
+    vi.stubEnv("NODE_ENV", "production");
+    vi.stubEnv("DATABASE_SSL", "false");
+    vi.stubEnv("DATABASE_URL", "postgresql://cyvora_website_app_login:password@localhost/cyvora");
+
+    expect(getDatabasePool()).toBeNull();
   });
 });

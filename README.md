@@ -44,7 +44,7 @@ local run without them is expected to report missing configuration.
 - `GITHUB_API_TOKEN` is optional and server-only. GitHub API errors, rate
   limits, invalid responses, and missing stable APKs remain unavailable states.
 - The feedback endpoint requires SMTP and Upstash Redis configuration. It
-  persists submissions in the configured PostgreSQL database before
+  persists submissions in the Cyvora Supabase PostgreSQL database before
   acknowledging success, accepts
   no attachments, routes security reports through a separate endpoint/table/
   mailbox, and exposes only a public reference. SMTP receipt is not inbox
@@ -57,6 +57,12 @@ local run without them is expected to report missing configuration.
   publication or signup activation.
 - No production domain, public release signature, or hosting environment has
   been configured by this project.
+
+The database schema is maintained in the Cyvora backend repository's
+[`supabase/migrations`](https://github.com/XueShadow/Cyvora/tree/main/supabase/migrations).
+Website migrations are mirrored under `supabase/migrations/` for this
+standalone repository and are checked against the canonical migrations when
+both repositories are present in the workspace.
 
 See [DEPLOYMENT.md](./DEPLOYMENT.md) for environment and launch guidance and
 [REPOSITORY_AUDIT.md](./REPOSITORY_AUDIT.md) for the source evidence and

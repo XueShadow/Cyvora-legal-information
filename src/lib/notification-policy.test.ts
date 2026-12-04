@@ -34,6 +34,18 @@ describe("notification policy", () => {
       "true",
     )).toBe("invalid");
     expect(validateWorkerDatabaseConfig(
+      "postgresql://postgres.projectref:secret@pooler.supabase.com/cyvora",
+      "true",
+    )).toBe("invalid");
+    expect(validateWorkerDatabaseConfig(
+      "postgresql://cyvora_website_worker_login.projectref:secret@pooler.supabase.com/cyvora?sslmode=require",
+      "true",
+    )).toBe("configured");
+    expect(validateWorkerDatabaseConfig(
+      "postgresql://cyvora_website_worker_login:secret@localhost/cyvora?sslmode=disable",
+      "true",
+    )).toBe("invalid");
+    expect(validateWorkerDatabaseConfig(
       "postgresql://cyvora_website_worker_login:secret@localhost/cyvora",
       "true",
     )).toBe("configured");

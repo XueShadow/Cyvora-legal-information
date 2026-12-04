@@ -1,6 +1,7 @@
 import nodemailer from "nodemailer";
 import pg from "pg";
 import { readSmtpConfiguration } from "./smtp-config.mjs";
+import { isPrivilegedDatabaseIdentity, sameDatabaseLoginIdentity } from "../src/lib/database-identity.mjs";
 
 const databaseUrl = process.env.DATABASE_WORKER_URL?.trim();
 if (!databaseUrl) {
@@ -13,11 +14,13 @@ try {
       !parsed.hostname || !parsed.username || !parsed.password || !parsed.pathname) {
     throw new Error("Invalid");
   }
-  if (["postgres", "supabase_admin", "service_role"].includes(parsed.username)) {
+  if (isPrivilegedDatabaseIdentity(parsed.username) ||
+      parsed.searchParams.get("sslmode")?.toLowerCase() === "disable") {
     throw new Error("Privileged");
   }
   const applicationUrl = process.env.DATABASE_URL?.trim();
-  if (applicationUrl && new URL(applicationUrl).username === parsed.username) {
+  if (applicationUrl &&
+      sameDatabaseLoginIdentity(new URL(applicationUrl).username, parsed.username)) {
     throw new Error("Shared identity");
   }
 } catch {

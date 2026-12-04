@@ -1,9 +1,8 @@
+import { existsSync } from "node:fs";
 import { readdir, readFile } from "node:fs/promises";
+import { dirname, resolve, relative } from "node:path";
+import { fileURLToPath } from "node:url";
 
-const directory = "supabase/migrations";
-const files = (await readdir(directory))
-  .filter((file) => /^\d{12,}_.*\.sql$/.test(file))
-  .sort();
 const canonicalOrder = [
   "20261203183328_public_website_submissions.sql",
   "202612040002_website_submission_privileges.sql",
@@ -12,17 +11,24 @@ const canonicalOrder = [
   "202612040005_worker_observability.sql",
 ];
 
-if (files.length < canonicalOrder.length) {
+const websiteRoot = resolve(dirname(fileURLToPath(import.meta.url)), "..");
+const localDirectory = resolve(websiteRoot, "supabase", "migrations");
+const rootDirectory = resolve(websiteRoot, "..", "supabase", "migrations");
+const usesRootMigrations = existsSync(rootDirectory);
+const directory = usesRootMigrations ? rootDirectory : localDirectory;
+const files = (await readdir(directory))
+  .filter((file) => /^\d{12,}_.*\.sql$/.test(file))
+  .sort();
+
+if (canonicalOrder.some((file) => !files.includes(file))) {
   console.error("Migration validation failed: one or more canonical migrations are missing.");
   process.exit(1);
 }
-for (let index = 0; index < canonicalOrder.length; index++) {
-  if (files[index] !== canonicalOrder[index]) {
-    console.error(
-      `Migration order mismatch at position ${index + 1}: expected ${canonicalOrder[index]}.`,
-    );
-    process.exit(1);
-  }
+const canonicalIndices = canonicalOrder.map((file) => files.indexOf(file));
+if (canonicalIndices.some((index, position) =>
+  position > 0 && index <= canonicalIndices[position - 1])) {
+  console.error("Canonical website migrations are out of order in the Supabase migration history.");
+  process.exit(1);
 }
 
 for (let index = 1; index < files.length; index++) {
@@ -92,7 +98,19 @@ for (const stage of stages) {
   }
 }
 
+if (usesRootMigrations && existsSync(localDirectory)) {
+  for (const file of canonicalOrder) {
+    const rootSql = await readFile(resolve(rootDirectory, file), "utf8");
+    const localSql = await readFile(resolve(localDirectory, file), "utf8");
+    if (rootSql !== localSql) {
+      console.error(`Website migration mirror differs from the canonical Supabase migration: ${file}.`);
+      process.exit(1);
+    }
+  }
+}
+
 console.log(
-  `Migration validation passed: ${files.length} files are in increasing order and canonical prerequisites are present.`,
+  `Migration validation passed: ${files.length} canonical Supabase migrations are ordered and website prerequisites are present.`,
 );
+console.log(`Validated ${relative(websiteRoot, directory) || "."}.`);
 console.log("PostgreSQL execution and replay are validated separately by CI.");

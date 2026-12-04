@@ -77,10 +77,12 @@ metadata do not establish that it is suitable for public distribution.
 - Scan inputs may be sent to configured AI and URL-reputation providers.
   Deployed provider selection, region, retention terms, and live credentials
   were not inspected.
-- The standalone website now has separate PostgreSQL-persisted feedback and security
-  report endpoints. It does not reuse scam-report or incident APIs. There is
-  no website admin dashboard or admin identity integration; public persistence
-  requires operator database configuration and migration application.
+- The standalone website persists feedback and security reports in the shared
+  Supabase PostgreSQL database through separate endpoints and restricted
+  database functions. It does not reuse scam-report or incident APIs. There is
+  no website-specific admin dashboard or identity integration; persistence
+  requires operator configuration and application of the canonical Supabase
+  migrations.
 - Existing export and deletion requests create pending records; they do not
   themselves prove that an export was delivered or account data immediately
   deleted.

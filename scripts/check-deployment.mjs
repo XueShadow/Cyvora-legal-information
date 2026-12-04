@@ -1,4 +1,5 @@
 import { readSmtpConfiguration } from "./smtp-config.mjs";
+import { isPrivilegedDatabaseIdentity, sameDatabaseLoginIdentity } from "../src/lib/database-identity.mjs";
 
 const missing = [];
 const invalid = [];
@@ -26,7 +27,7 @@ function parseDatabaseUrl(name, value) {
       invalid.push(`${name} must be a PostgreSQL URL with a host, database, and dedicated credentials.`);
       return null;
     }
-    if (["postgres", "supabase_admin", "service_role"].includes(url.username)) {
+    if (isPrivilegedDatabaseIdentity(url.username)) {
       invalid.push(`${name} must not use a privileged database identity.`);
     }
     if (url.searchParams.get("sslmode")?.toLowerCase() === "disable") {
@@ -70,7 +71,8 @@ const appUrl = parseDatabaseUrl("DATABASE_URL", read("DATABASE_URL"));
 const workerUrl = parseDatabaseUrl("DATABASE_WORKER_URL", read("DATABASE_WORKER_URL"));
 requireTrue("DATABASE_SSL");
 requireTrue("DATABASE_WORKER_SSL");
-if (appUrl && workerUrl && appUrl.username === workerUrl.username) {
+if (appUrl && workerUrl &&
+    sameDatabaseLoginIdentity(appUrl.username, workerUrl.username)) {
   invalid.push("DATABASE_URL and DATABASE_WORKER_URL must use separate login identities.");
 }
 

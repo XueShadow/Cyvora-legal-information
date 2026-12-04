@@ -29,6 +29,14 @@ establish that a service is live.
   and notification dependencies are ready.
 - Notification processing: separate Render Cron Job, every five minutes, using
   `DATABASE_WORKER_URL` only.
+- Both connection strings must target the Cyvora Supabase PostgreSQL project.
+  Use the `cyvora_website_app_login` role for `DATABASE_URL` and the separate
+  `cyvora_website_worker_login` role for `DATABASE_WORKER_URL`; never use
+  `postgres`, `service_role`, or another privileged Supabase identity.
+- The canonical website database migrations are in the Cyvora backend
+  repository's [`supabase/migrations/`](https://github.com/XueShadow/Cyvora/tree/main/supabase/migrations)
+  directory. This standalone website repository keeps mirrored copies for its
+  own CI, and local validation checks that they match when both are available.
 - Keep `TRUSTED_PROXY=false` until the actual Render forwarding chain is
   verified; rate-limited submission remains fail-closed while disabled.
 - Set `NOTIFICATION_WORKER_SCHEDULER=true` only after the actual Cron Job has

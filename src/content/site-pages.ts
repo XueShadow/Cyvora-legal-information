@@ -1156,7 +1156,7 @@ export const sitePages: Record<string, SitePage> = {
     "Feedback Privacy Notice",
     "Feedback Center",
     "Explain website feedback collection, email delivery, rate limiting, and attachment limits.",
-    "Website feedback is validated and persisted in PostgreSQL/Neon when configured. It may also generate an SMTP acknowledgement. The website has no public submission list or public status lookup.",
+    "Website feedback is validated and persisted in the Cyvora Supabase PostgreSQL database when configured. It may also generate an SMTP acknowledgement. The website has no public submission list or public status lookup.",
     [
       {
         heading: "Information submitted",

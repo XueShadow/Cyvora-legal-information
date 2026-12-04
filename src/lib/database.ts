@@ -1,6 +1,7 @@
 import { Pool, type PoolClient } from "pg";
 import { randomUUID } from "node:crypto";
 import type { FeedbackSubmission } from "@/lib/feedback/schema";
+import { isPrivilegedDatabaseIdentity, sameDatabaseLoginIdentity } from "@/lib/database-identity.mjs";
 
 export type DatabaseConfigResult =
   | { state: "configured"; url: string }
@@ -34,7 +35,8 @@ export function getDatabaseConfig(): DatabaseConfigResult {
     if (!parsed.hostname || !parsed.username || !parsed.password) {
       return { state: "invalid" };
     }
-    if (["postgres", "supabase_admin", "service_role"].includes(parsed.username)) {
+    if (isPrivilegedDatabaseIdentity(parsed.username) ||
+        parsed.searchParams.get("sslmode")?.toLowerCase() === "disable") {
       return { state: "invalid" };
     }
   } catch {
@@ -46,6 +48,7 @@ export function getDatabaseConfig(): DatabaseConfigResult {
 export function getDatabasePool(): Pool | null {
   const config = getDatabaseConfig();
   if (config.state !== "configured") return null;
+  if (process.env.NODE_ENV === "production" && process.env.DATABASE_SSL !== "true") return null;
   if (!pool) {
     pool = new Pool({
       connectionString: config.url,
@@ -83,13 +86,14 @@ export async function checkNotificationWorkerHealth(): Promise<WorkerDatabaseHea
     parsed = new URL(url);
     if (!["postgres:", "postgresql:"].includes(parsed.protocol) ||
         !parsed.hostname || !parsed.username || !parsed.password || !parsed.pathname ||
-        ["postgres", "supabase_admin", "service_role"].includes(parsed.username)) {
+        isPrivilegedDatabaseIdentity(parsed.username) ||
+        parsed.searchParams.get("sslmode")?.toLowerCase() === "disable") {
       throw new Error("Invalid worker database identity");
     }
     const appConfig = getDatabaseConfig();
     if (
       appConfig.state === "configured" &&
-      new URL(appConfig.url).username === parsed.username
+      sameDatabaseLoginIdentity(new URL(appConfig.url).username, parsed.username)
     ) {
       throw new Error("Application and worker identities must differ");
     }

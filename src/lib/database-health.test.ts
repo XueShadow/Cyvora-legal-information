@@ -74,7 +74,7 @@ describe("database health checks", () => {
   });
 
   it("requires different usernames for application and worker connections", async () => {
-    vi.stubEnv("DATABASE_URL", databaseUrl("cyvora_runtime", "app-fixture"));
+    vi.stubEnv("DATABASE_URL", databaseUrl("cyvora_runtime.projectref", "app-fixture"));
     vi.stubEnv("DATABASE_WORKER_URL", databaseUrl("cyvora_runtime", "worker-fixture"));
     vi.stubEnv("DATABASE_WORKER_SSL", "true");
     const database = await loadDatabase();

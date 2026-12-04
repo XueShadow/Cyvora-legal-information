@@ -1,3 +1,5 @@
+import { isPrivilegedDatabaseIdentity } from "@/lib/database-identity.mjs";
+
 export const MAX_NOTIFICATION_ATTEMPTS = 5;
 
 export type NotificationStatus =
@@ -44,7 +46,8 @@ export function validateWorkerDatabaseConfig(
     const parsed = new URL(databaseWorkerUrl);
     if (!["postgres:", "postgresql:"].includes(parsed.protocol)) return "invalid";
     if (!parsed.hostname || !parsed.username || !parsed.password) return "invalid";
-    if (["postgres", "supabase_admin", "service_role"].includes(parsed.username)) {
+    if (isPrivilegedDatabaseIdentity(parsed.username) ||
+        parsed.searchParams.get("sslmode")?.toLowerCase() === "disable") {
       return "invalid";
     }
     return "configured";

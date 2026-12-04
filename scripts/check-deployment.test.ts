@@ -81,6 +81,24 @@ describe("deployment preflight", () => {
     expect(result.stderr).not.toContain("secret-fixture");
   });
 
+  it("rejects privileged Supabase pooler identities and recognizes the role suffix", () => {
+    const privileged = runPreflight({
+      ...validShape,
+      DATABASE_URL: databaseUrl("postgres.projectref", "app-fixture"),
+    });
+    expect(privileged.status).toBe(1);
+    expect(privileged.stderr).toContain("DATABASE_URL must not use a privileged database identity.");
+    expect(privileged.stderr).not.toContain("app-fixture");
+
+    const sharedRole = runPreflight({
+      ...validShape,
+      DATABASE_URL: databaseUrl("cyvora_website_app_login.projectref", "app-fixture"),
+      DATABASE_WORKER_URL: databaseUrl("cyvora_website_app_login", "worker-fixture"),
+    });
+    expect(sharedRole.status).toBe(1);
+    expect(sharedRole.stderr).toContain("separate login identities");
+  });
+
   it("reports missing configuration by name only", () => {
     const result = runPreflight({});
     expect(result.status).toBe(1);
