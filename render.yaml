@@ -20,13 +20,13 @@ services:
       - key: DATABASE_WORKER_SSL
         value: "true"
       - key: SMTP_HOST
-        sync: false
+        value: smtp.resend.com
       - key: SMTP_PORT
-        sync: false
+        value: "465"
       - key: SMTP_SECURE
-        sync: false
+        value: "true"
       - key: SMTP_USER
-        sync: false
+        value: resend
       - key: SMTP_PASSWORD
         sync: false
       - key: FEEDBACK_FROM_EMAIL
@@ -76,13 +76,13 @@ services:
       - key: DATABASE_WORKER_SSL
         value: "true"
       - key: SMTP_HOST
-        sync: false
+        value: smtp.resend.com
       - key: SMTP_PORT
-        sync: false
+        value: "465"
       - key: SMTP_SECURE
-        sync: false
+        value: "true"
       - key: SMTP_USER
-        sync: false
+        value: resend
       - key: SMTP_PASSWORD
         sync: false
       - key: FEEDBACK_FROM_EMAIL

@@ -5,9 +5,9 @@
 | Area | State |
 |---|---|
 | Repository implementation | Render Node Web Service and separate Cron Job are defined in `render.yaml`. |
-| Render Blueprint import | Not verified in a Render account. |
+| Render Blueprint import | Attempted after the Blueprint fix was pushed. Render detected the root `render.yaml` but required payment information before continuing; no Blueprint instance or services were created, and full configuration validation remains incomplete. |
 | Supabase | The last recorded remote ledger has all five website migrations; migration 5 appears twice. It was not re-queried during this audit. Login credentials are not available in the repository. |
-| Supabase SMTP settings | The operator reports SMTP is configured in Supabase. The website's separate Nodemailer connection and live delivery are not verified. |
+| Supabase SMTP settings | The configured provider is Resend at `smtp.resend.com:465`, implicit TLS, username `resend`. The password is hidden in Supabase settings; the website's separate Nodemailer connection and live delivery are not verified. |
 | Upstash | Rate limiting is implemented; live connectivity and staging limits are not verified. |
 | Staging / production | Not deployed or verified. |
 
@@ -39,9 +39,13 @@ runtime with a minimum monthly charge per Cron service. Review the current
 price and approve that charge before importing/provisioning the Cron Job; no
 service has been created here.
 
-The Blueprint syntax and fields were compared with Render's published Blueprint
-specification. It has not been submitted to Render's Blueprint validation API
-or imported into an account.
+The Blueprint fix was pushed in commit `b2160e1dceb71534543f22c4abbef1d91b3b7bef`.
+An account-side import attempt detected the root `render.yaml`, but Render
+stopped at its payment-information gate before the configuration review could
+be completed. No payment method was added, no Blueprint instance was created,
+and no environment variables were saved. Complete validation and deployment
+remain blocked until the account owner adds payment information and supplies
+the missing provider/database values.
 
 ## Environment variables
 
@@ -113,13 +117,16 @@ schema/ledger comparison, backup confirmation, dry run, and explicit approval.
 
 ## SMTP provider and recipients
 
-1. If using Supabase Auth's custom SMTP provider, use its configured SMTP host,
-   port, TLS mode, username, password, and sender address. These settings are
-   not fetched automatically by the website.
-2. Set those same connection values on both the Render Web Service and Cron
-   Job. `SMTP_SECURE=true` uses implicit TLS; `false` requires STARTTLS.
-3. Store `SMTP_PASSWORD` only in Render's secret environment configuration.
-4. Set `FEEDBACK_FROM_EMAIL` to an address authorized by the provider.
+1. The existing Supabase SMTP provider is Resend. The non-secret host, port,
+   TLS mode, and username are preconfigured in the Blueprint as
+   `smtp.resend.com`, `465`, `true`, and `resend`. These settings are not
+   fetched automatically by the website.
+2. The Blueprint applies those connection values to both the Render Web Service
+   and Cron Job. `SMTP_SECURE=true` uses implicit TLS.
+3. Generate an SMTP credential with the provider and store it as
+   `SMTP_PASSWORD` only in Render's secret environment configuration; the
+   existing Supabase password cannot be retrieved from its hidden field.
+4. Set `FEEDBACK_FROM_EMAIL` to a sender address authorized by Resend.
 5. Set feedback and security recipients to their respective monitored inboxes;
    Gmail is supported as a recipient.
 6. Use synthetic staging submissions and verify SMTP acceptance separately
@@ -167,8 +174,9 @@ descriptions, connection strings, or SMTP credentials in alerts.
 
 1. Use a staging origin and synthetic-only data.
 2. Configure Supabase app/worker logins without changing migration history.
-3. Copy the intended custom SMTP provider settings into both Render services
-   and use a controlled inbox; authorize any outbound test email.
+3. Confirm the preconfigured Resend host, port, TLS mode, and username on both
+   Render services; add the SMTP secret, authorized sender, and controlled
+   recipients, then authorize any outbound test email.
 4. Configure Upstash and verify rate limiting under concurrent test requests.
 5. Keep proxy trust disabled until the real Render forwarding chain is
    verified; then configure the correct explicit hop count.
