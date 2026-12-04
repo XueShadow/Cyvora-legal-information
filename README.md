@@ -6,7 +6,7 @@ releases that have not been independently verified.
 
 ## Local development
 
-Requirements: Node.js 20.9 or later and npm.
+Requirements: Node.js 22 or later (below 25) and npm 10 or later.
 
 ```powershell
 Copy-Item .env.example .env.local
@@ -27,12 +27,14 @@ npm test
 npm run build
 npm run e2e
 npm run check:deployment
-npm run check:deployment
 npm run audit:dependencies
 npm run audit:secrets
 npm run check:legal
 npm run validate:release
 ```
+
+`npm run check:deployment` requires the deployment environment variables; a
+local run without them is expected to report missing configuration.
 
 ## Product and publication boundaries
 
@@ -42,7 +44,8 @@ npm run validate:release
 - `GITHUB_API_TOKEN` is optional and server-only. GitHub API errors, rate
   limits, invalid responses, and missing stable APKs remain unavailable states.
 - The feedback endpoint requires SMTP and Upstash Redis configuration. It
-  persists submissions in PostgreSQL/Neon before acknowledging success, accepts
+  persists submissions in the configured PostgreSQL database before
+  acknowledging success, accepts
   no attachments, routes security reports through a separate endpoint/table/
   mailbox, and exposes only a public reference. SMTP receipt is not inbox
   delivery or review status. See `DEPLOYMENT.md` and `docs/FEEDBACK_WORKFLOW.md`.

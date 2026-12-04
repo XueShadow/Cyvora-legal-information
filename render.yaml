@@ -2,10 +2,13 @@ services:
   - type: web
     name: cyvora-public-website
     runtime: node
+    repo: https://github.com/XueShadow/Cyvora-legal-information.git
+    branch: main
+    plan: free
     buildCommand: npm ci && npm run build
     startCommand: npm start
     preDeployCommand: npm run check:deployment
-    healthCheckPath: /api/health
+    healthCheckPath: /api/health/live
     envVars:
       - key: NEXT_PUBLIC_SITE_URL
         sync: false
@@ -42,7 +45,7 @@ services:
       - key: GITHUB_API_TOKEN
         sync: false
       - key: TRUSTED_PROXY
-        value: "true"
+        sync: false
       - key: TRUSTED_PROXY_HOPS
         sync: false
       - key: CSP_ENFORCE
@@ -50,7 +53,7 @@ services:
       - key: HSTS_ENABLED
         value: "false"
       - key: NOTIFICATION_WORKER_SCHEDULER
-        value: "true"
+        sync: false
       - key: NOTIFICATION_WORKER_HEARTBEAT_MAX_AGE_MINUTES
         value: "30"
       - key: NEXT_PUBLIC_SUPPORT_EMAIL
@@ -63,6 +66,8 @@ services:
   - type: cron
     name: cyvora-notification-worker
     runtime: node
+    repo: https://github.com/XueShadow/Cyvora-legal-information.git
+    branch: main
     buildCommand: npm ci
     schedule: "*/5 * * * *"
     startCommand: node scripts/retry-notifications.mjs

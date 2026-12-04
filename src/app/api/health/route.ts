@@ -3,7 +3,6 @@ import {
   checkDatabaseHealth,
   checkNotificationWorkerHealth,
   checkWorkerObservability,
-  getDatabaseConfig,
 } from "@/lib/database";
 import { getFeedbackMailConfig } from "@/lib/feedback/mail";
 import { checkRedisConnectivity } from "@/lib/feedback/rate-limit";
@@ -12,55 +11,79 @@ export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
 export async function GET() {
-  const config = getDatabaseConfig();
-  const database = config.state === "configured"
-    ? (await checkDatabaseHealth() ? "ready" : "unavailable")
-    : "missing";
-  const redis = await checkRedisConnectivity();
+  const [database, redisReady, workerDatabase, observability] = await Promise.all([
+    checkDatabaseHealth(),
+    checkRedisConnectivity(),
+    checkNotificationWorkerHealth(),
+    checkWorkerObservability(),
+  ]);
   const feedbackMail = getFeedbackMailConfig("feedback").state;
   const securityMail = getFeedbackMailConfig("security").state;
-  const worker = await checkNotificationWorkerHealth()
-    ? "ready"
-    : "unconfigured";
-  const observability = await checkWorkerObservability();
   const scheduler = process.env.NOTIFICATION_WORKER_SCHEDULER === "true"
-    ? "configured"
+    ? "operator_configured"
     : "unconfigured";
-  const requiredReady =
-    database === "ready" &&
-    redis &&
+
+  const applicationReady =
+    database.connection === "ready" &&
+    database.tls === "enabled" &&
+    database.schema === "ready" &&
+    database.permissions === "ready" &&
+    redisReady &&
     feedbackMail === "configured" &&
-    securityMail === "configured" &&
-    worker === "ready" &&
+    securityMail === "configured";
+  const workerReady =
+    workerDatabase.credentials === "configured" &&
+    workerDatabase.tls === "enabled" &&
+    workerDatabase.connection === "ready" &&
+    workerDatabase.permissions === "ready" &&
+    scheduler === "operator_configured" &&
     observability.state === "ready" &&
-    scheduler === "configured" &&
+    observability.lastExecution === "succeeded" &&
     observability.terminalFailures === 0;
-  const status = requiredReady
+  const ready = applicationReady && workerReady;
+  const databaseUnavailable =
+    database.connection === "missing" ||
+    database.connection === "invalid" ||
+    database.connection === "unavailable" ||
+    database.connection === "not_checked";
+  const status = ready
     ? "ready"
-    : (database === "missing" || database === "unavailable" || !redis)
+    : databaseUnavailable || !redisReady
       ? "unavailable"
       : "degraded";
+
   return NextResponse.json(
     {
       status,
       checks: {
-        website: "ready",
-        database,
-        redis: redis ? "ready" : "unavailable",
+        website: "alive",
+        database: {
+          connection: database.connection,
+          tls: database.tls,
+          schema: database.schema,
+          applicationPermissions: database.permissions,
+        },
+        redis: redisReady ? "ready" : "unavailable",
         smtp: {
           feedback: feedbackMail,
           security: securityMail,
         },
         notificationWorker: {
-          database: worker,
+          credentials: workerDatabase.credentials,
+          tls: workerDatabase.tls,
+          databaseConnection: workerDatabase.connection,
+          permissions: workerDatabase.permissions,
           scheduler,
+          schedulerExecution: "not_independently_verified",
           heartbeat: observability.state,
-          terminalFailures: observability.terminalFailures > 0 ? "present" : "none",
+          lastExecution: observability.lastExecution,
+          lastCompletedAt: observability.lastCompletedAt,
+          terminalFailures: observability.terminalFailures,
         },
       },
     },
     {
-      status: status === "ready" ? 200 : status === "degraded" ? 200 : 503,
+      status: ready ? 200 : 503,
       headers: { "Cache-Control": "no-store" },
     },
   );

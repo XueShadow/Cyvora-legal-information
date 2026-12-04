@@ -56,26 +56,19 @@ export function resolveClientAddress(request: Request): string | null {
       : null;
   }
 
-  const rawHops = process.env.TRUSTED_PROXY_HOPS?.trim() || "1";
+  const rawHops = process.env.TRUSTED_PROXY_HOPS?.trim();
+  if (!rawHops) return null;
   if (!/^\d+$/.test(rawHops)) return null;
   const hops = Number(rawHops);
   if (!Number.isInteger(hops) || hops < 1 || hops > 10) return null;
 
   const forwarded = request.headers.get("x-forwarded-for");
-  const candidates = forwarded === null
-    ? []
-    : forwarded.split(",").map((part) => part.trim());
-  if (candidates.length > 0) {
-    if (candidates.some((item) => item.length === 0)) return null;
-    if (candidates.length <= hops) return null;
-    if (!candidates.every((item) => isIP(item))) return null;
-    const candidate = candidates[candidates.length - hops - 1];
-    return candidate && isIP(candidate) ? candidate : null;
-  }
-
-  const candidate = request.headers.get("x-real-ip")?.trim();
-  if (!candidate || !isIP(candidate)) return null;
-  return candidate;
+  if (forwarded === null) return null;
+  const candidates = forwarded.split(",").map((part) => part.trim());
+  if (candidates.some((item) => item.length === 0) || candidates.length <= hops) return null;
+  if (!candidates.every((item) => isIP(item))) return null;
+  const candidate = candidates[candidates.length - hops - 1];
+  return candidate && isIP(candidate) ? candidate : null;
 }
 
 export async function checkFeedbackRateLimit(

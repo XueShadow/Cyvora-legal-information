@@ -6,6 +6,20 @@ export type DatabaseConfigResult =
   | { state: "configured"; url: string }
   | { state: "missing" | "invalid" };
 
+export type ApplicationDatabaseHealth = {
+  connection: "ready" | "missing" | "invalid" | "unavailable" | "not_checked";
+  tls: "enabled" | "disabled" | "not_checked";
+  schema: "ready" | "unavailable" | "not_checked";
+  permissions: "ready" | "failed" | "unavailable" | "not_checked";
+};
+
+export type WorkerDatabaseHealth = {
+  credentials: "configured" | "missing" | "invalid";
+  tls: "enabled" | "disabled";
+  connection: "ready" | "unavailable" | "not_checked";
+  permissions: "ready" | "failed" | "unavailable" | "not_checked";
+};
+
 let pool: Pool | null = null;
 let workerPool: Pool | null = null;
 
@@ -45,16 +59,47 @@ export function getDatabasePool(): Pool | null {
   return pool;
 }
 
-export async function checkNotificationWorkerHealth(): Promise<boolean> {
+export async function checkNotificationWorkerHealth(): Promise<WorkerDatabaseHealth> {
   const url = process.env.DATABASE_WORKER_URL?.trim();
-  if (!url) return false;
-  if (process.env.DATABASE_WORKER_SSL !== "true") return false;
+  if (!url) {
+    return {
+      credentials: "missing",
+      tls: process.env.DATABASE_WORKER_SSL === "true" ? "enabled" : "disabled",
+      connection: "not_checked",
+      permissions: "not_checked",
+    };
+  }
+  if (process.env.DATABASE_WORKER_SSL !== "true") {
+    return {
+      credentials: "invalid",
+      tls: "disabled",
+      connection: "not_checked",
+      permissions: "not_checked",
+    };
+  }
+
+  let parsed: URL;
   try {
-    const parsed = new URL(url);
-    if (!["postgres:", "postgresql:"].includes(parsed.protocol)) return false;
-    if (["postgres", "supabase_admin", "service_role"].includes(parsed.username)) return false;
+    parsed = new URL(url);
+    if (!["postgres:", "postgresql:"].includes(parsed.protocol) ||
+        !parsed.hostname || !parsed.username || !parsed.password || !parsed.pathname ||
+        ["postgres", "supabase_admin", "service_role"].includes(parsed.username)) {
+      throw new Error("Invalid worker database identity");
+    }
+    const appConfig = getDatabaseConfig();
+    if (
+      appConfig.state === "configured" &&
+      new URL(appConfig.url).username === parsed.username
+    ) {
+      throw new Error("Application and worker identities must differ");
+    }
   } catch {
-    return false;
+    return {
+      credentials: "invalid",
+      tls: "enabled",
+      connection: "not_checked",
+      permissions: "not_checked",
+    };
   }
 
   if (!workerPool) {
@@ -69,6 +114,17 @@ export async function checkNotificationWorkerHealth(): Promise<boolean> {
   }
 
   try {
+    await workerPool.query("SELECT 1");
+  } catch {
+    return {
+      credentials: "configured",
+      tls: "enabled",
+      connection: "unavailable",
+      permissions: "not_checked",
+    };
+  }
+
+  try {
     const result = await workerPool.query(
       `SELECT has_function_privilege(
          current_user,
@@ -79,18 +135,105 @@ export async function checkNotificationWorkerHealth(): Promise<boolean> {
          current_user,
          'public.cyvora_update_notification(character varying,character varying,character varying)',
          'EXECUTE'
-       ) AS can_update`
+       ) AS can_update,
+       has_function_privilege(
+         current_user,
+         'public.cyvora_record_worker_heartbeat(timestamp with time zone,timestamp with time zone,character varying)',
+         'EXECUTE'
+       ) AS can_heartbeat,
+       has_function_privilege(
+         current_user,
+         'public.cyvora_persist_feedback(uuid,character varying,character varying,character varying,character varying,character varying,character varying,character varying,character varying,character varying,smallint)',
+         'EXECUTE'
+       ) AS can_persist_feedback,
+       has_function_privilege(
+         current_user,
+         'public.cyvora_persist_security_report(uuid,character varying,character varying,character varying,character varying,character varying,character varying,character varying,character varying)',
+         'EXECUTE'
+       ) AS can_persist_security,
+       has_any_column_privilege(current_user, 'public.website_feedback_submissions', 'SELECT')
+         OR has_table_privilege(current_user, 'public.website_feedback_submissions', 'INSERT')
+         OR has_table_privilege(current_user, 'public.website_feedback_submissions', 'UPDATE')
+         OR has_table_privilege(current_user, 'public.website_feedback_submissions', 'DELETE')
+         OR has_any_column_privilege(current_user, 'public.website_security_reports', 'SELECT')
+         OR has_table_privilege(current_user, 'public.website_security_reports', 'INSERT')
+         OR has_table_privilege(current_user, 'public.website_security_reports', 'UPDATE')
+         OR has_table_privilege(current_user, 'public.website_security_reports', 'DELETE')
+         OR has_any_column_privilege(current_user, 'public.website_submission_notifications', 'SELECT')
+         OR has_table_privilege(current_user, 'public.website_submission_notifications', 'INSERT')
+         OR has_table_privilege(current_user, 'public.website_submission_notifications', 'UPDATE')
+         OR has_table_privilege(current_user, 'public.website_submission_notifications', 'DELETE')
+         AS has_direct_private_table_access`
     );
     const row = result.rows[0];
-    return Boolean(row?.can_claim && row?.can_update);
+    if (!row) {
+      return {
+        credentials: "configured",
+        tls: "enabled",
+        connection: "ready",
+        permissions: "unavailable",
+      };
+    }
+    return {
+      credentials: "configured",
+      tls: "enabled",
+      connection: "ready",
+      permissions: row.can_claim && row.can_update && row.can_heartbeat &&
+          !row.can_persist_feedback && !row.can_persist_security &&
+          !row.has_direct_private_table_access
+        ? "ready"
+        : "failed",
+    };
   } catch {
-    return false;
+    return {
+      credentials: "configured",
+      tls: "enabled",
+      connection: "ready",
+      permissions: "unavailable",
+    };
   }
 }
 
-export async function checkDatabaseHealth(): Promise<boolean> {
+export async function checkDatabaseHealth(): Promise<ApplicationDatabaseHealth> {
+  const config = getDatabaseConfig();
+  if (config.state !== "configured") {
+    return {
+      connection: config.state,
+      tls: process.env.DATABASE_SSL === "true" ? "enabled" : "disabled",
+      schema: "not_checked",
+      permissions: "not_checked",
+    };
+  }
+  if (process.env.DATABASE_SSL !== "true") {
+    return {
+      connection: "not_checked",
+      tls: "disabled",
+      schema: "not_checked",
+      permissions: "not_checked",
+    };
+  }
+
   const database = getDatabasePool();
-  if (!database) return false;
+  if (!database) {
+    return {
+      connection: "unavailable",
+      tls: "enabled",
+      schema: "not_checked",
+      permissions: "not_checked",
+    };
+  }
+  try {
+    await database.query("SELECT 1");
+  } catch {
+    return {
+      connection: "unavailable",
+      tls: "enabled",
+      schema: "not_checked",
+      permissions: "not_checked",
+    };
+  }
+
+  let schemaReady = false;
   try {
     const result = await database.query(
       `SELECT to_regclass('public.website_feedback_submissions') AS feedback_table,
@@ -102,33 +245,94 @@ export async function checkDatabaseHealth(): Promise<boolean> {
               to_regprocedure('public.cyvora_claim_notifications(integer)') AS claim_notifications`
     );
     const row = result.rows[0];
-    if (!row || Object.values(row).some((value) => value === null)) return false;
+    schemaReady = Boolean(row && Object.values(row).every((value) => value !== null));
+  } catch {
+    return {
+      connection: "ready",
+      tls: "enabled",
+      schema: "unavailable",
+      permissions: "not_checked",
+    };
+  }
+  if (!schemaReady) {
+    return {
+      connection: "ready",
+      tls: "enabled",
+      schema: "unavailable",
+      permissions: "not_checked",
+    };
+  }
+
+  try {
     const privileges = await database.query(
       `SELECT
          has_function_privilege(current_user, 'public.cyvora_persist_feedback(uuid,character varying,character varying,character varying,character varying,character varying,character varying,character varying,character varying,character varying,smallint)', 'EXECUTE') AS can_persist_feedback,
          has_function_privilege(current_user, 'public.cyvora_persist_security_report(uuid,character varying,character varying,character varying,character varying,character varying,character varying,character varying,character varying)', 'EXECUTE') AS can_persist_security,
-         has_function_privilege(current_user, 'public.cyvora_claim_notifications(integer)', 'EXECUTE') AS can_claim`
+         has_function_privilege(current_user, 'public.cyvora_update_notification(character varying,character varying,character varying)', 'EXECUTE') AS can_update,
+         has_function_privilege(current_user, 'public.cyvora_claim_notifications(integer)', 'EXECUTE') AS can_claim,
+         has_any_column_privilege(current_user, 'public.website_feedback_submissions', 'SELECT')
+           OR has_table_privilege(current_user, 'public.website_feedback_submissions', 'INSERT')
+           OR has_table_privilege(current_user, 'public.website_feedback_submissions', 'UPDATE')
+           OR has_table_privilege(current_user, 'public.website_feedback_submissions', 'DELETE')
+           OR has_any_column_privilege(current_user, 'public.website_security_reports', 'SELECT')
+           OR has_table_privilege(current_user, 'public.website_security_reports', 'INSERT')
+           OR has_table_privilege(current_user, 'public.website_security_reports', 'UPDATE')
+           OR has_table_privilege(current_user, 'public.website_security_reports', 'DELETE')
+           OR has_any_column_privilege(current_user, 'public.website_submission_notifications', 'SELECT')
+           OR has_table_privilege(current_user, 'public.website_submission_notifications', 'INSERT')
+           OR has_table_privilege(current_user, 'public.website_submission_notifications', 'UPDATE')
+           OR has_table_privilege(current_user, 'public.website_submission_notifications', 'DELETE')
+           AS has_direct_private_table_access`
     );
     const appPrivileges = privileges.rows[0];
-    if (!appPrivileges?.can_persist_feedback ||
-        !appPrivileges?.can_persist_security ||
-        appPrivileges?.can_claim) return false;
-    return true;
+    return {
+      connection: "ready",
+      tls: "enabled",
+      schema: "ready",
+      permissions: appPrivileges?.can_persist_feedback &&
+          appPrivileges?.can_persist_security &&
+          appPrivileges?.can_update &&
+          !appPrivileges?.can_claim &&
+          !appPrivileges?.has_direct_private_table_access
+        ? "ready"
+        : "failed",
+    };
   } catch {
-    return false;
+    return {
+      connection: "ready",
+      tls: "enabled",
+      schema: "ready",
+      permissions: "unavailable",
+    };
   }
 }
 
 export type WorkerObservability =
-  | { state: "ready"; terminalFailures: number }
-  | { state: "stale" | "unavailable"; terminalFailures: number };
+  | {
+      state: "ready";
+      lastExecution: "succeeded" | "failed";
+      lastCompletedAt: string;
+      terminalFailures: number;
+    }
+  | {
+      state: "stale" | "unavailable";
+      lastExecution: "unknown";
+      lastCompletedAt: null;
+      terminalFailures: null;
+    };
 
 export async function checkWorkerObservability(): Promise<WorkerObservability> {
   const database = getDatabasePool();
-  if (!database) return { state: "unavailable", terminalFailures: 0 };
+  const unavailable = {
+    state: "unavailable" as const,
+    lastExecution: "unknown" as const,
+    lastCompletedAt: null,
+    terminalFailures: null,
+  };
+  if (!database) return unavailable;
   const maxAge = Number(process.env.NOTIFICATION_WORKER_HEARTBEAT_MAX_AGE_MINUTES || "30");
   if (!Number.isInteger(maxAge) || maxAge < 1 || maxAge > 1440) {
-    return { state: "unavailable", terminalFailures: 0 };
+    return unavailable;
   }
   try {
     const result = await database.query(
@@ -137,15 +341,30 @@ export async function checkWorkerObservability(): Promise<WorkerObservability> {
       [maxAge],
     );
     if (result.rows.length === 0) {
-      return { state: "stale", terminalFailures: 0 };
+      return {
+        state: "stale",
+        lastExecution: "unknown",
+        lastCompletedAt: null,
+        terminalFailures: null,
+      };
     }
     const row = result.rows[0];
+    if (!row.last_completed_at) {
+      return {
+        state: "stale",
+        lastExecution: "unknown",
+        lastCompletedAt: null,
+        terminalFailures: null,
+      };
+    }
     return {
       state: "ready",
+      lastExecution: row.last_error_code ? "failed" : "succeeded",
+      lastCompletedAt: new Date(row.last_completed_at).toISOString(),
       terminalFailures: Number(row.terminal_failures || 0),
     };
   } catch {
-    return { state: "unavailable", terminalFailures: 0 };
+    return unavailable;
   }
 }
 

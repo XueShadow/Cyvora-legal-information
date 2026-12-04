@@ -1,86 +1,189 @@
-const required = [
-  "NEXT_PUBLIC_SITE_URL",
-  "DATABASE_URL",
-  "DATABASE_SSL",
-  "DATABASE_WORKER_URL",
-  "DATABASE_WORKER_SSL",
-  "SMTP_HOST",
-  "SMTP_PORT",
-  "SMTP_SECURE",
-  "SMTP_USER",
-  "SMTP_PASSWORD",
-  "FEEDBACK_FROM_EMAIL",
-  "FEEDBACK_TO_EMAIL",
-  "SECURITY_REPORT_TO_EMAIL",
-  "UPSTASH_REDIS_REST_URL",
-  "UPSTASH_REDIS_REST_TOKEN",
-  "TRUSTED_PROXY",
-  "TRUSTED_PROXY_HOPS",
-  "NOTIFICATION_WORKER_SCHEDULER",
-];
+const missing = [];
+const invalid = [];
 
-const missing = required.filter((name) => !process.env[name]?.trim());
-const failures = [];
+function read(name) {
+  const value = process.env[name]?.trim();
+  if (!value) missing.push(name);
+  return value;
+}
 
-if (missing.length) failures.push(`missing: ${missing.join(", ")}`);
+function looksLikePlaceholder(value) {
+  return /YOUR_|CHANGE_ME|PLACEHOLDER|<[^>]+>/i.test(value);
+}
 
-const siteUrl = process.env.NEXT_PUBLIC_SITE_URL?.trim();
+function isEmail(value) {
+  return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value);
+}
+
+function parseDatabaseUrl(name, value) {
+  if (!value) return null;
+  try {
+    const url = new URL(value);
+    if (!["postgres:", "postgresql:"].includes(url.protocol) ||
+        !url.hostname || !url.username || !url.password || !url.pathname.slice(1)) {
+      invalid.push(`${name} must be a PostgreSQL URL with a host, database, and dedicated credentials.`);
+      return null;
+    }
+    if (["postgres", "supabase_admin", "service_role"].includes(url.username)) {
+      invalid.push(`${name} must not use a privileged database identity.`);
+    }
+    if (url.searchParams.get("sslmode")?.toLowerCase() === "disable") {
+      invalid.push(`${name} must not disable PostgreSQL TLS.`);
+    }
+    if (looksLikePlaceholder(url.username) || looksLikePlaceholder(url.password)) {
+      invalid.push(`${name} still contains placeholder credentials.`);
+    }
+    return url;
+  } catch {
+    invalid.push(`${name} is not a valid PostgreSQL URL.`);
+    return null;
+  }
+}
+
+function requireTrue(name) {
+  const value = read(name);
+  if (value && value !== "true") invalid.push(`${name} must be true for a production deployment.`);
+}
+
+const nodeEnv = process.env.NODE_ENV?.trim();
+if (nodeEnv && nodeEnv !== "production") {
+  invalid.push("NODE_ENV must be production for a production deployment.");
+}
+
+const siteUrl = read("NEXT_PUBLIC_SITE_URL");
 if (siteUrl) {
   try {
     const parsed = new URL(siteUrl);
-    if (parsed.protocol !== "https:" || parsed.pathname !== "/" || parsed.search || parsed.hash) {
-      failures.push("NEXT_PUBLIC_SITE_URL must be a canonical HTTPS origin");
+    if (parsed.protocol !== "https:" || parsed.pathname !== "/" || parsed.search ||
+        parsed.hash || parsed.username || parsed.password || parsed.hostname === "localhost" ||
+        parsed.hostname === "127.0.0.1" || looksLikePlaceholder(siteUrl)) {
+      invalid.push("NEXT_PUBLIC_SITE_URL must be a real canonical HTTPS origin.");
     }
   } catch {
-    failures.push("NEXT_PUBLIC_SITE_URL is invalid");
+    invalid.push("NEXT_PUBLIC_SITE_URL must be a valid canonical HTTPS origin.");
   }
 }
 
-for (const [name, value, privileged] of [
-  ["DATABASE_URL", process.env.DATABASE_URL, ["postgres", "supabase_admin", "service_role"]],
-  ["DATABASE_WORKER_URL", process.env.DATABASE_WORKER_URL, ["postgres", "supabase_admin", "service_role"]],
-]) {
-  if (!value) continue;
+const appUrl = parseDatabaseUrl("DATABASE_URL", read("DATABASE_URL"));
+const workerUrl = parseDatabaseUrl("DATABASE_WORKER_URL", read("DATABASE_WORKER_URL"));
+requireTrue("DATABASE_SSL");
+requireTrue("DATABASE_WORKER_SSL");
+if (appUrl && workerUrl && appUrl.username === workerUrl.username) {
+  invalid.push("DATABASE_URL and DATABASE_WORKER_URL must use separate login identities.");
+}
+
+const smtpHost = read("SMTP_HOST");
+if (smtpHost && smtpHost.toLowerCase() !== "smtp.resend.com") {
+  invalid.push("SMTP_HOST must be smtp.resend.com for the documented Resend setup.");
+}
+const smtpPort = read("SMTP_PORT");
+if (smtpPort && smtpPort !== "465") {
+  invalid.push("SMTP_PORT must be 465 for the documented implicit-TLS Resend setup.");
+}
+const smtpSecure = read("SMTP_SECURE");
+if (smtpSecure && smtpSecure !== "true") {
+  invalid.push("SMTP_SECURE must be true for the documented Resend TLS setup.");
+}
+const smtpUser = read("SMTP_USER");
+if (smtpUser && smtpUser !== "resend") {
+  invalid.push("SMTP_USER must be resend for the documented Resend setup.");
+}
+const smtpPassword = read("SMTP_PASSWORD");
+if (smtpPassword && looksLikePlaceholder(smtpPassword)) {
+  invalid.push("SMTP_PASSWORD still contains a placeholder; set the Resend API key in Render.");
+}
+
+for (const name of ["FEEDBACK_FROM_EMAIL", "FEEDBACK_TO_EMAIL", "SECURITY_REPORT_TO_EMAIL"]) {
+  const value = read(name);
+  if (value && (!isEmail(value) || looksLikePlaceholder(value))) {
+    invalid.push(`${name} must be a real email address, not a placeholder.`);
+  }
+}
+const sender = process.env.FEEDBACK_FROM_EMAIL?.trim();
+if (sender && isEmail(sender) &&
+    /@(gmail|googlemail|yahoo|outlook|hotmail)\./i.test(sender)) {
+  invalid.push("FEEDBACK_FROM_EMAIL must use a sender domain verified in Resend, not a personal mailbox.");
+}
+
+const redisUrl = read("UPSTASH_REDIS_REST_URL");
+if (redisUrl) {
   try {
-    const parsed = new URL(value);
-    if (!["postgres:", "postgresql:"].includes(parsed.protocol)) {
-      failures.push(`${name} must use PostgreSQL protocol`);
-    } else if (!parsed.username || !parsed.password) {
-      failures.push(`${name} must include a dedicated login and password`);
-    } else if (privileged.includes(parsed.username)) {
-      failures.push(`${name} uses a privileged database identity`);
+    const parsed = new URL(redisUrl);
+    if (parsed.protocol !== "https:" || !parsed.hostname ||
+        parsed.username || parsed.password || looksLikePlaceholder(redisUrl)) {
+      invalid.push("UPSTASH_REDIS_REST_URL must be a valid HTTPS REST endpoint without embedded credentials.");
     }
   } catch {
-    failures.push(`${name} is invalid`);
+    invalid.push("UPSTASH_REDIS_REST_URL must be a valid HTTPS URL.");
   }
 }
+const redisToken = read("UPSTASH_REDIS_REST_TOKEN");
+if (redisToken && looksLikePlaceholder(redisToken)) {
+  invalid.push("UPSTASH_REDIS_REST_TOKEN still contains a placeholder.");
+}
 
-for (const name of ["DATABASE_SSL", "DATABASE_WORKER_SSL", "NOTIFICATION_WORKER_SCHEDULER"]) {
-  if (process.env[name] && process.env[name] !== "true") {
-    failures.push(`${name} must be true for deployment`);
+const trustedProxy = read("TRUSTED_PROXY");
+if (trustedProxy && !["true", "false"].includes(trustedProxy)) {
+  invalid.push("TRUSTED_PROXY must be true or false.");
+}
+const trustedProxyHops = process.env.TRUSTED_PROXY_HOPS?.trim();
+if (trustedProxy === "true" && !trustedProxyHops) {
+  missing.push("TRUSTED_PROXY_HOPS");
+}
+if (trustedProxyHops && (!/^\d+$/.test(trustedProxyHops) ||
+    Number(trustedProxyHops) < 1 || Number(trustedProxyHops) > 10)) {
+  invalid.push("TRUSTED_PROXY_HOPS must be an integer from 1 to 10, established by staging verification.");
+}
+
+const scheduler = read("NOTIFICATION_WORKER_SCHEDULER");
+if (scheduler && !["true", "false"].includes(scheduler)) {
+  invalid.push("NOTIFICATION_WORKER_SCHEDULER must be true or false.");
+}
+const heartbeatAge = process.env.NOTIFICATION_WORKER_HEARTBEAT_MAX_AGE_MINUTES?.trim();
+if (!heartbeatAge) missing.push("NOTIFICATION_WORKER_HEARTBEAT_MAX_AGE_MINUTES");
+if (heartbeatAge && (!/^\d+$/.test(heartbeatAge) ||
+    Number(heartbeatAge) < 1 || Number(heartbeatAge) > 1440)) {
+  invalid.push("NOTIFICATION_WORKER_HEARTBEAT_MAX_AGE_MINUTES must be an integer from 1 to 1440.");
+}
+
+for (const name of [
+  "NEXT_PUBLIC_SUPPORT_EMAIL",
+  "NEXT_PUBLIC_PRIVACY_CONTACT_EMAIL",
+  "NEXT_PUBLIC_SECURITY_EMAIL",
+]) {
+  const value = process.env[name]?.trim();
+  if (value && !isEmail(value)) invalid.push(`${name} must be a valid email address when set.`);
+}
+for (const name of ["CSP_ENFORCE", "HSTS_ENABLED"]) {
+  const value = process.env[name]?.trim();
+  if (value && !["true", "false"].includes(value)) {
+    invalid.push(`${name} must be true or false when set.`);
   }
 }
+const repository = process.env.GITHUB_REPOSITORY?.trim();
+if (repository && !/^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/.test(repository)) {
+  invalid.push("GITHUB_REPOSITORY must use owner/repository format.");
+}
 
-if (process.env.TRUSTED_PROXY === "true") {
-  const hops = process.env.TRUSTED_PROXY_HOPS?.trim();
-  if (!/^\d+$/.test(hops || "") || Number(hops) < 1 || Number(hops) > 10) {
-    failures.push("TRUSTED_PROXY_HOPS must be an integer from 1 to 10");
+if (missing.length || invalid.length) {
+  console.error("Deployment configuration validation failed.");
+  if (missing.length) {
+    console.error("Missing required configuration:");
+    for (const name of new Set(missing)) console.error(`- ${name}`);
   }
+  if (invalid.length) {
+    console.error("Invalid configuration:");
+    for (const message of invalid) console.error(`- ${message}`);
+  }
+  process.exitCode = 1;
+} else {
+  console.log("Deployment configuration format checks passed; this does not verify external services.");
+  if (trustedProxy !== "true") {
+    console.log("Pending: TRUSTED_PROXY is false; feedback rate limiting will fail closed until Render's forwarding chain is verified.");
+  }
+  if (scheduler !== "true") {
+    console.log("Pending: scheduler is not operator-configured; health readiness remains degraded.");
+  }
+  console.log("External verification still required: database login and grants, Render proxy chain,");
+  console.log("Cron execution, Resend sender-domain verification and delivery, and Upstash connectivity.");
 }
-
-const port = process.env.SMTP_PORT?.trim();
-if (port && (!/^\d+$/.test(port) || Number(port) < 1 || Number(port) > 65535)) {
-  failures.push("SMTP_PORT is invalid");
-}
-
-if (process.env.SMTP_SECURE !== "true" && process.env.SMTP_SECURE !== "false") {
-  failures.push("SMTP_SECURE must be true or false");
-}
-
-if (failures.length) {
-  console.error("Deployment preflight failed:");
-  for (const failure of failures) console.error(`- ${failure}`);
-  process.exit(1);
-}
-
-console.log("Deployment preflight passed: required variable names and safe formats are configured.");

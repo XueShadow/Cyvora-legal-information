@@ -1,0 +1,74 @@
+import { spawnSync } from "node:child_process";
+import { fileURLToPath } from "node:url";
+import { describe, expect, it } from "vitest";
+
+const scriptPath = fileURLToPath(new URL("./check-deployment.mjs", import.meta.url));
+const databaseUrl = (user: string, password: string, query = "") =>
+  ["postgres", "ql://", user, ":", password, "@db.example.test:5432/cyvora", query]
+    .join("");
+
+const validShape = {
+  NODE_ENV: "production",
+  NEXT_PUBLIC_SITE_URL: "https://staging.cyvora.invalid/",
+  DATABASE_URL: databaseUrl("cyvora_app", "app-fixture"),
+  DATABASE_SSL: "true",
+  DATABASE_WORKER_URL: databaseUrl("cyvora_worker", "worker-fixture"),
+  DATABASE_WORKER_SSL: "true",
+  SMTP_HOST: "smtp.resend.com",
+  SMTP_PORT: "465",
+  SMTP_SECURE: "true",
+  SMTP_USER: "resend",
+  SMTP_PASSWORD: "resend-fixture-token",
+  FEEDBACK_FROM_EMAIL: "no-reply@mail.cyvora.invalid",
+  FEEDBACK_TO_EMAIL: "feedback@example.test",
+  SECURITY_REPORT_TO_EMAIL: "security@example.test",
+  UPSTASH_REDIS_REST_URL: "https://redis.example.test",
+  UPSTASH_REDIS_REST_TOKEN: "upstash-fixture-token",
+  TRUSTED_PROXY: "false",
+  TRUSTED_PROXY_HOPS: "",
+  NOTIFICATION_WORKER_SCHEDULER: "false",
+  NOTIFICATION_WORKER_HEARTBEAT_MAX_AGE_MINUTES: "30",
+};
+
+function runPreflight(environment: Record<string, string>) {
+  const safeSystemEnvironment = Object.fromEntries(
+    ["PATH", "SystemRoot", "WINDIR", "TEMP", "TMP"]
+      .filter((name) => process.env[name])
+      .map((name) => [name, process.env[name] as string]),
+  );
+  return spawnSync(process.execPath, [scriptPath], {
+    encoding: "utf8",
+    env: { ...safeSystemEnvironment, NODE_ENV: "test", ...environment },
+  });
+}
+
+describe("deployment preflight", () => {
+  it("passes format checks while clearly reporting unverified staging dependencies", () => {
+    const result = runPreflight(validShape);
+    expect(result.status).toBe(0);
+    expect(result.stdout).toContain("format checks passed");
+    expect(result.stdout).toContain("TRUSTED_PROXY is false");
+    expect(result.stdout).toContain("scheduler is not operator-configured");
+    expect(result.stdout).toContain("External verification still required");
+    expect(`${result.stdout}${result.stderr}`).not.toContain("app-fixture");
+    expect(`${result.stdout}${result.stderr}`).not.toContain("resend-fixture-token");
+  });
+
+  it("rejects shared application and worker identities without printing URL values", () => {
+    const result = runPreflight({
+      ...validShape,
+      DATABASE_WORKER_URL: databaseUrl("cyvora_app", "secret-fixture"),
+    });
+    expect(result.status).toBe(1);
+    expect(result.stderr).toContain("separate login identities");
+    expect(result.stderr).not.toContain("secret-fixture");
+  });
+
+  it("reports missing configuration by name only", () => {
+    const result = runPreflight({});
+    expect(result.status).toBe(1);
+    expect(result.stderr).toContain("DATABASE_WORKER_URL");
+    expect(result.stderr).toContain("SMTP_PASSWORD");
+    expect(result.stderr).not.toContain("postgresql:");
+  });
+});

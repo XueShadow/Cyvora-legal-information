@@ -13,6 +13,24 @@ import {
 
 const MAX_BODY_BYTES = 16_000;
 
+function safeSmtpErrorCode(error: unknown): string {
+  const allowedCodes = new Set([
+    "EAUTH",
+    "ECONNECTION",
+    "ECONNECTIONRESET",
+    "ECONNREFUSED",
+    "EENVELOPE",
+    "ESOCKET",
+    "ETIMEDOUT",
+  ]);
+  const candidate = error && typeof error === "object" && "code" in error
+    ? error.code
+    : null;
+  return typeof candidate === "string" && allowedCodes.has(candidate)
+    ? candidate
+    : "SMTP_ERROR";
+}
+
 function jsonResponse(body: object, status: number) {
   return NextResponse.json(body, {
     status,
@@ -172,7 +190,7 @@ export async function processFeedbackSubmission(
   if (mailConfig.state !== "configured") {
     await updateSubmissionNotification(
       persisted.reference,
-      "skipped",
+      "failed",
       mailConfig.state === "invalid" ? "SMTP_INVALID" : "SMTP_NOT_CONFIGURED",
     ).catch(() => undefined);
     return jsonResponse({
@@ -186,14 +204,15 @@ export async function processFeedbackSubmission(
     await sendFeedbackEmail(parsed.data, mailConfig.config, persisted.reference);
     await updateSubmissionNotification(persisted.reference, "accepted").catch(() => undefined);
   } catch (error) {
+    const errorCode = safeSmtpErrorCode(error);
     console.error(
       `Cyvora ${channel} email delivery failed.`,
-      error instanceof Error ? error.name : "UnknownError",
+      errorCode,
     );
     await updateSubmissionNotification(
       persisted.reference,
       "failed",
-      error instanceof Error ? error.name : "SMTP_ERROR",
+      errorCode,
     ).catch(() => undefined);
     return jsonResponse({
       status: "persisted",

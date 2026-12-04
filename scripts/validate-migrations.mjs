@@ -1,24 +1,98 @@
 import { readdir, readFile } from "node:fs/promises";
 
 const directory = "supabase/migrations";
-const files = (await readdir(directory)).filter((file) => /^\d{12,}_.*\.sql$/.test(file)).sort();
-if (files.length === 0) {
-  console.error("No migration SQL files found.");
-  process.exit(1);
-}
-
-const required = [
-  "CREATE TABLE IF NOT EXISTS public.website_feedback_submissions",
-  "CREATE TABLE IF NOT EXISTS public.website_security_reports",
-  "CREATE TABLE IF NOT EXISTS public.website_submission_notifications",
-  "cyvora_website_notification_worker",
-  "cyvora_record_worker_heartbeat",
+const files = (await readdir(directory))
+  .filter((file) => /^\d{12,}_.*\.sql$/.test(file))
+  .sort();
+const canonicalOrder = [
+  "20261203183328_public_website_submissions.sql",
+  "202612040002_website_submission_privileges.sql",
+  "202612040003_notification_terminal_and_worker_role.sql",
+  "202612040004_worker_role_inheritance.sql",
+  "202612040005_worker_observability.sql",
 ];
 
-const combined = (await Promise.all(files.map((file) => readFile(`${directory}/${file}`, "utf8")))).join("\n");
-const missing = required.filter((statement) => !combined.includes(statement));
-if (missing.length) {
-  for (const statement of missing) console.error(`Migration validation missing: ${statement}`);
+if (files.length < canonicalOrder.length) {
+  console.error("Migration validation failed: one or more canonical migrations are missing.");
   process.exit(1);
 }
-console.log(`Migration validation passed: ${files.length} migration file(s).`);
+for (let index = 0; index < canonicalOrder.length; index++) {
+  if (files[index] !== canonicalOrder[index]) {
+    console.error(
+      `Migration order mismatch at position ${index + 1}: expected ${canonicalOrder[index]}.`,
+    );
+    process.exit(1);
+  }
+}
+
+for (let index = 1; index < files.length; index++) {
+  const previousVersion = files[index - 1].split("_", 1)[0];
+  const currentVersion = files[index].split("_", 1)[0];
+  if (currentVersion <= previousVersion) {
+    console.error(`Migration versions are not strictly increasing: ${files[index]}.`);
+    process.exit(1);
+  }
+}
+
+const stages = [
+  {
+    file: canonicalOrder[0],
+    prerequisites: [
+      "CREATE TABLE IF NOT EXISTS public.website_feedback_submissions",
+      "CREATE TABLE IF NOT EXISTS public.website_security_reports",
+      "CREATE TABLE IF NOT EXISTS public.website_submission_notifications",
+      "ENABLE ROW LEVEL SECURITY",
+    ],
+  },
+  {
+    file: canonicalOrder[1],
+    prerequisites: [
+      "cyvora_website_runtime",
+      "SECURITY DEFINER",
+      "SET search_path = pg_catalog, public",
+      "GRANT EXECUTE ON FUNCTION public.cyvora_persist_feedback",
+    ],
+  },
+  {
+    file: canonicalOrder[2],
+    prerequisites: [
+      "cyvora_website_notification_worker",
+      "cyvora_claim_notifications",
+      "FOR UPDATE SKIP LOCKED",
+      "terminal_failure",
+    ],
+  },
+  {
+    file: canonicalOrder[3],
+    prerequisites: [
+      "cyvora_website_app_login",
+      "cyvora_website_worker_login",
+      "ALTER ROLE cyvora_website_app_login INHERIT",
+      "ALTER ROLE cyvora_website_worker_login INHERIT",
+    ],
+  },
+  {
+    file: canonicalOrder[4],
+    prerequisites: [
+      "website_worker_heartbeat",
+      "cyvora_record_worker_heartbeat",
+      "cyvora_get_worker_health",
+      "REVOKE ALL ON FUNCTION public.cyvora_get_worker_health",
+    ],
+  },
+];
+
+for (const stage of stages) {
+  const sql = await readFile(`${directory}/${stage.file}`, "utf8");
+  const missing = stage.prerequisites.filter((fragment) => !sql.includes(fragment));
+  if (missing.length) {
+    console.error(`Migration prerequisites missing in ${stage.file}:`);
+    for (const fragment of missing) console.error(`- ${fragment}`);
+    process.exit(1);
+  }
+}
+
+console.log(
+  `Migration validation passed: ${files.length} files are in increasing order and canonical prerequisites are present.`,
+);
+console.log("PostgreSQL execution and replay are validated separately by CI.");

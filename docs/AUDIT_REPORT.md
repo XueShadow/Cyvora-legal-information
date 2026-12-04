@@ -1,51 +1,82 @@
 # Public Website Audit Report
 
-Starting commit: `9fa0766c65ab056137191088503912385d7e5d08`
-Latest implementation commit: `c539949`
-Audit date: 2026-12-04
+## Snapshot
 
-## Existing functionality
-- Next.js App Router public information, support, documentation, FAQ,
-  feedback, security, release, and draft legal routes.
-- GitHub release catalog with repository/tag asset validation.
-- Zod validation, SMTP, Upstash rate limiting, honeypot, origin checks.
-- Report-only nonce CSP, optional HSTS, and hardened response headers.
-- Vitest, Playwright, and GitHub Actions quality checks.
+- Repository: `XueShadow/Cyvora-legal-information`
+- Branch: `main`
+- HEAD observed before this working-tree change:
+  `d0ba2d3153ec1a6f6986adbac4e311b3274157aa`
+- The recorded checks describe this source snapshot only; no external
+  deployment is implied.
+- The prior remote migration ledger observation was not refreshed during this
+  work.
 
-## Missing or incomplete areas found
-- The email workflow was the only feedback/security storage mechanism.
-- Proxy-hop handling did not implement the required trusted chain semantics.
-- Security notification emails could include report descriptions.
-- A proposed personal Gmail address appeared in public content.
-- Secret scanning did not explicitly enumerate all Git-tracked files.
-- Legal publication metadata was not structurally validated.
-- No database health route or notification retry mechanism existed.
+## Implemented and locally verified
 
-## Changes implemented
-- Neon/PostgreSQL-compatible persistence using `DATABASE_URL`.
-- Separate feedback and security-report tables.
-- Persistent notification records and bounded retry states.
-- Persistence-before-success submission behavior.
-- Idempotency-key handling and duplicate detection.
-- Operator notification retry script.
-- CSP reporting directive disabled; no reports are claimed to be collected.
-- Correct trusted-proxy hop resolution for IPv4 and IPv6.
-- Removed proposed personal Gmail addresses from public content.
-- Git-tracked secret scanning and structured legal registry validation.
+- PostgreSQL-backed feedback and separate private security-report persistence
+  through narrowly granted `SECURITY DEFINER` functions.
+- Application and notification worker use separate database URLs and privilege
+  groups; the worker login inherits its narrowly scoped worker role.
+- Bounded notification claims, retry/terminal state handling, safe worker
+  errors, and heartbeat observability.
+- Readiness distinguishes website, database schema and application permissions,
+  worker connection and permissions, SMTP configuration, Redis, scheduler
+  assertion, heartbeat freshness, and terminal failures. Liveness is separate.
+- Feedback requests fail closed when private delivery dependencies are absent;
+  SMTP failures remain retryable rather than being marked as skipped.
+- Trusted proxy parsing requires explicitly configured hops and uses only the
+  configured forwarding header; no arbitrary `X-Real-IP` fallback is used.
+- Render Blueprint and operator setup guidance are present. They have not been
+  imported or exercised against a Render account.
 
-## External blockers
-- No database, SMTP, Redis, GitHub token, domain, TLS, or legal credentials
-  can be configured by source code alone.
-- No live database login credentials or staging deployment were operated.
-- Migration SQL was applied only after explicit Supabase approval and remains
-  recorded in the remote migration ledger.
-- No live production deployment or notification delivery was verified.
-- Remote Supabase migrations are applied and catalog-verified, including
-  terminal notification state and separate worker/runtime role shells.
+Five migration files applied and replayed successfully against an isolated
+PostgreSQL 16 container. Separate temporary LOGIN identities verified feedback
+and security persistence, worker claim/update/heartbeat, duplicate
+idempotency, transaction rollback, and denial of direct private-table
+SELECT/INSERT/UPDATE/DELETE. `anon` and `authenticated` could not read private
+security reports; tested `SECURITY DEFINER` functions have pinned search paths
+and are not executable by those roles. These are local database results, not
+remote Supabase results.
 
-## Verification evidence
+## External verification not performed
 
-- 52 Vitest tests passed across 10 test files.
-- 4 Playwright tests passed against the production server.
-- TypeScript, ESLint, production build, migration validation, dependency audit,
-  secret scan, and legal publication gate passed.
+- No fresh query of the Supabase migration ledger, remote schema, roles, or
+  function privileges was made. The last reported ledger observation includes
+  versions `20261203183328`, `20261203185623`, `20261203192053`,
+  `20261203195504`, `20261203201528`, and `20261203202105`, with the last two
+  both naming `202612040005_worker_observability`.
+- No Supabase credentials, login credentials, SMTP provider connection, inbox
+  receipt, Upstash connection, Render Blueprint import, Cron execution, custom
+  domain/HTTPS, or staging workflow was verified.
+- The Android release APK, signature, checksum, and version metadata were not
+  independently verified in this work.
+- Legal pages remain explicitly draft; qualified legal review and approval are
+  required before publication.
+- No production deployment or production migration was performed.
+
+## Verification state
+
+Local checks recorded during this work:
+
+- TypeScript: passed.
+- ESLint: passed.
+- Vitest: 72 tests passed across 14 files.
+- PostgreSQL 16: five migrations applied and replayed; separate login and
+  privilege tests passed.
+- Migration static validation: passed for five files.
+- Dependency audit: passed with 0 production vulnerabilities.
+- Secret scan: passed.
+- Legal draft publication gate: passed.
+- Production build: passed.
+- Playwright E2E: 4 passed against the production server.
+- Docker production image smoke: passed for homepage, feedback, liveness
+  (`200`), and readiness (`503` without configured dependencies).
+- Deployment preflight: exited `1` as expected because required Render,
+  database, SMTP, Redis, proxy, and scheduler settings are absent; it listed
+  missing variable names without printing values.
+- GitHub Actions: no run URL was verified for this working tree.
+
+## Classification
+
+**NOT READY** for staging or production until all required external staging
+checks are completed.

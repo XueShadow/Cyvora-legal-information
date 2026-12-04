@@ -1,37 +1,64 @@
 # Staging Checklist
 
-## Render setup
+Use synthetic data only. Do not send customer-facing or real vulnerability
+reports as tests.
 
-- Create the `cyvora-public-website` web service from `render.yaml`.
-- Create the `cyvora-notification-worker` cron service from the same blueprint.
-- Do not use `postgres`, `supabase_admin`, or `service_role` identities.
-- Verify both database role logins inherit only their dedicated app/worker roles.
+## Render and configuration
 
-## External setup
+- [ ] Import `render.yaml` from the `main` branch.
+- [ ] Create one Node Web Service and one separate notification Cron Job.
+- [ ] Confirm Node 22, `npm ci && npm run build`, and `npm start`.
+- [ ] Confirm Render uses `/api/health/live` as its service health check.
+- [ ] Configure the Web Service and Cron Job variables from
+      [ENVIRONMENT_VARIABLES.md](./ENVIRONMENT_VARIABLES.md); keep secrets in
+      Render secret storage.
+- [ ] Run `npm run check:deployment` and record that it validates formats only.
+- [ ] Keep legal policies in draft until qualified review and approval.
 
-- Set `NEXT_PUBLIC_SITE_URL` to the exact staging HTTPS origin.
-- Set dedicated `DATABASE_URL` and `DATABASE_WORKER_URL` login connections.
-- Set `DATABASE_SSL=true` and `DATABASE_WORKER_SSL=true`.
-- Set SMTP host, port, secure mode, credentials, sender, feedback recipient,
-  and security recipient. The feedback/security recipients may be Gmail
-  addresses; Gmail is not required as the sender.
-- Set Upstash URL/token and configure the staging trusted proxy.
-- Set `NOTIFICATION_WORKER_SCHEDULER=true` and a heartbeat max age.
-- Keep legal pages as drafts until qualified review and approval.
+## Database, email, and rate limiting
 
-## Workflows
+- [ ] Verify distinct app and worker PostgreSQL login identities and TLS.
+- [ ] Confirm migration ledger/schema and privileges without modifying history.
+- [ ] Persist one synthetic feedback submission and one synthetic security
+      report; verify they remain private and distinct.
+- [ ] Repeat each submission with the same idempotency key and verify there is
+      no duplicate record.
+- [ ] Verify anonymous access to private tables is denied.
+- [ ] Configure Resend using its verified sender domain and send only
+      authorized synthetic messages to a controlled recipient inbox.
+- [ ] Verify SMTP server acceptance separately from inbox receipt.
+- [ ] Test SMTP authentication failure, timeout, retry, and terminal failure.
+- [ ] Configure Upstash, test normal and exhausted rate limits, test concurrent
+      submissions, and confirm Redis failure is fail-closed.
 
-1. Submit synthetic feedback and verify exactly one persisted record.
-2. Verify a separate synthetic security report and notification record.
-3. Verify feedback/security recipient routing and that security emails contain
-   no report description.
-4. Repeat a submission with the same idempotency key and verify no duplicate.
-5. Temporarily reject SMTP and verify persistence remains successful.
-6. Restore SMTP and run the retry worker.
-7. Trigger a missing recipient and verify a safe failed state.
-8. Exhaust retries and verify `terminal_failure`.
-9. Start two concurrent retry workers and verify SKIP LOCKED prevents duplicates.
-10. Verify `/api/health` transitions for database, Redis, SMTP, worker, scheduler,
-   heartbeat, and terminal-failure states.
-11. Verify CSP, HSTS, canonical redirects, and trusted proxy/IP behavior.
-12. Do not use real personal or vulnerability information in staging tests.
+## Proxy, worker, and health
+
+- [ ] Verify the actual Render `X-Forwarded-For` chain through trusted provider
+      documentation or controlled staging evidence. Do not log raw client IPs.
+- [ ] Until verified, keep `TRUSTED_PROXY=false`; feedback submission must fail
+      closed rather than trust client-controlled forwarding headers.
+- [ ] After verification, configure the proven `TRUSTED_PROXY_HOPS` value and
+      test spoofed, malformed, missing, and valid chains.
+- [ ] Manually run the separate Cron Job with synthetic pending notifications.
+- [ ] Verify worker claim/update/heartbeat privileges and app/worker separation.
+- [ ] Verify security email contains no report description.
+- [ ] Verify retries, SMTP failures, missing recipients, and terminal failures
+      are visible without private content or secrets in logs.
+- [ ] Only after creating and exercising the Cron Job set
+      `NOTIFICATION_WORKER_SCHEDULER=true`.
+- [ ] Confirm `/api/health/live` remains 200 with dependencies unavailable.
+- [ ] Confirm `/api/health` returns 503 for missing database/Redis, missing
+      SMTP configuration, worker permission failure, unconfigured scheduler,
+      stale heartbeat, failed last run, or terminal notification failures.
+- [ ] Confirm readiness is 200 only after every required check is ready.
+
+## Website and release
+
+- [ ] Verify HTTPS, canonical origin, homepage, legal draft labels, and download
+      links.
+- [ ] Test mobile and desktop layouts.
+- [ ] Inspect Render logs for secret leakage.
+- [ ] Verify rollback to the previous known-good commit.
+- [ ] Record all evidence, including service URLs and actual Cron run results.
+- [ ] Do not claim staging verification until every applicable item above has
+      been executed successfully.

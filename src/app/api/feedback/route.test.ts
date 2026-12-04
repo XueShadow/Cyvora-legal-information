@@ -80,7 +80,7 @@ describe("POST /api/feedback", () => {
     expect(sendFeedbackEmail).not.toHaveBeenCalled();
   });
 
-  it("fails closed when email delivery is not configured", async () => {
+  it("persists an SMTP failure state that the worker can retry after configuration is restored", async () => {
     getFeedbackMailConfig.mockReturnValue({ state: "missing" });
     checkFeedbackRateLimit.mockResolvedValue("allowed");
     const response = await POST(requestWith(JSON.stringify({
@@ -91,6 +91,11 @@ describe("POST /api/feedback", () => {
 
     expect(response.status).toBe(202);
     expect(sendFeedbackEmail).not.toHaveBeenCalled();
+    expect(updateSubmissionNotification).toHaveBeenCalledWith(
+      expect.stringMatching(/^CVR-[0-9A-F]{32}$/),
+      "failed",
+      "SMTP_NOT_CONFIGURED",
+    );
     expect(await response.json()).toMatchObject({
       status: "persisted",
       delivery: "not_configured",

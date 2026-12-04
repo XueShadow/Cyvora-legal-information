@@ -8,8 +8,17 @@ if (!databaseUrl) {
 }
 try {
   const parsed = new URL(databaseUrl);
-  if (!["postgres:", "postgresql:"].includes(parsed.protocol)) throw new Error("Invalid");
-  if (["postgres", "supabase_admin", "service_role"].includes(parsed.username)) throw new Error("Privileged");
+  if (!["postgres:", "postgresql:"].includes(parsed.protocol) ||
+      !parsed.hostname || !parsed.username || !parsed.password || !parsed.pathname) {
+    throw new Error("Invalid");
+  }
+  if (["postgres", "supabase_admin", "service_role"].includes(parsed.username)) {
+    throw new Error("Privileged");
+  }
+  const applicationUrl = process.env.DATABASE_URL?.trim();
+  if (applicationUrl && new URL(applicationUrl).username === parsed.username) {
+    throw new Error("Shared identity");
+  }
 } catch {
   console.error("DATABASE_WORKER_URL is invalid or uses a privileged identity.");
   process.exit(2);
@@ -28,6 +37,22 @@ if (missing.length) {
   process.exit(2);
 }
 
+const smtpPort = process.env.SMTP_PORT.trim();
+const smtpHost = process.env.SMTP_HOST.trim();
+const smtpSecure = process.env.SMTP_SECURE.trim();
+const sender = process.env.FEEDBACK_FROM_EMAIL.trim();
+if (
+  smtpHost !== "smtp.resend.com" ||
+  smtpPort !== "465" ||
+  smtpSecure !== "true" ||
+  process.env.SMTP_USER.trim() !== "resend" ||
+  !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(sender) ||
+  /[\r\n]/.test(sender)
+) {
+  console.error("Notification retry SMTP configuration is invalid.");
+  process.exit(2);
+}
+
 const pool = new pg.Pool({
   connectionString: databaseUrl,
   connectionTimeoutMillis: 5000,
@@ -35,10 +60,10 @@ const pool = new pg.Pool({
   ssl: { rejectUnauthorized: true },
 });
 const transporter = nodemailer.createTransport({
-  host: process.env.SMTP_HOST.trim(),
-  port: Number(process.env.SMTP_PORT),
-  secure: process.env.SMTP_SECURE === "true",
-  requireTLS: process.env.SMTP_SECURE !== "true",
+  host: smtpHost,
+  port: Number(smtpPort),
+  secure: true,
+  requireTLS: false,
   auth: { user: process.env.SMTP_USER, pass: process.env.SMTP_PASSWORD },
   tls: { minVersion: "TLSv1.2" },
   connectionTimeout: 10000,
@@ -49,21 +74,30 @@ const transporter = nodemailer.createTransport({
 });
 
 function safeErrorCode(error) {
-  if (error instanceof Error) {
-    const allowed = new Set([
-      "ETIMEDOUT",
-      "ECONNECTION",
-      "ECONNECTIONRESET",
-      "ECONNREFUSED",
-      "EAUTH",
-      "ESOCKET",
-      "Recipient not accepted",
-      "SMTP_TIMEOUT",
-    ]);
-    if (allowed.has(error.message)) return error.message;
-  }
+  const allowed = new Set([
+    "ETIMEDOUT",
+    "ECONNECTION",
+    "ECONNECTIONRESET",
+    "ECONNREFUSED",
+    "EAUTH",
+    "ESOCKET",
+    "EENVELOPE",
+    "SMTP_TIMEOUT",
+    "MISSING_SECURITY_RECIPIENT",
+    "MISSING_FEEDBACK_RECIPIENT",
+  ]);
+  const candidate = error && typeof error === "object" && "code" in error
+    ? error.code
+    : error instanceof Error
+      ? error.message
+      : null;
+  if (typeof candidate === "string" && allowed.has(candidate)) return candidate;
   return "SMTP_ERROR";
 }
+
+let startedAt = null;
+let runErrorCode = null;
+let deliveryFailures = 0;
 
 try {
   const privilegeResult = await pool.query(
@@ -81,7 +115,7 @@ try {
     process.exit(2);
   }
 
-  const startedAt = new Date();
+  startedAt = new Date();
   await pool.query(
     `SELECT public.cyvora_record_worker_heartbeat($1,NULL,NULL)`,
     [startedAt.toISOString()],
@@ -100,10 +134,16 @@ try {
       ? process.env.SECURITY_REPORT_TO_EMAIL
       : process.env.FEEDBACK_TO_EMAIL;
     if (!recipient?.trim()) {
+      const errorCode = isSecurity
+        ? "MISSING_SECURITY_RECIPIENT"
+        : "MISSING_FEEDBACK_RECIPIENT";
+      console.error("Notification recipient is not configured.", errorCode);
       await pool.query(
         `SELECT public.cyvora_update_notification($1,'failed',$2)`,
-        [row.public_reference, isSecurity ? "MISSING_SECURITY_RECIPIENT" : "MISSING_FEEDBACK_RECIPIENT"],
+        [row.public_reference, errorCode],
       );
+      runErrorCode ??= errorCode;
+      deliveryFailures++;
       continue;
     }
     const subject = row.subject;
@@ -128,18 +168,40 @@ try {
         [row.public_reference],
       );
       accepted++;
-    } catch (error) {
+    } catch {
+      const errorCode = safeErrorCode(error);
+      console.error("Notification SMTP attempt failed.", errorCode);
       await pool.query(
         `SELECT public.cyvora_update_notification($1,'failed',$2)`,
-        [row.public_reference, safeErrorCode(error)],
+        [row.public_reference, errorCode],
       );
+      runErrorCode ??= errorCode;
+      deliveryFailures++;
     }
   }
-  console.log(`Notification retry completed: ${accepted} accepted.`);
-  await pool.query(
-    `SELECT public.cyvora_record_worker_heartbeat($1,$2,NULL)`,
-    [startedAt.toISOString(), new Date().toISOString()],
+  console.log(
+    `Notification retry completed: ${accepted} SMTP-accepted, ${deliveryFailures} failed or unconfigured.`,
   );
+  await pool.query(
+    `SELECT public.cyvora_record_worker_heartbeat($1,$2,$3)`,
+    [startedAt.toISOString(), new Date().toISOString(), runErrorCode],
+  );
+  if (deliveryFailures > 0) process.exitCode = 1;
+} catch {
+  const errorCode = "WORKER_ERROR";
+  console.error("Notification retry failed.", errorCode);
+  process.exitCode = 1;
+  if (startedAt) {
+    try {
+      await pool.query(
+        `SELECT public.cyvora_record_worker_heartbeat($1,$2,$3)`,
+        [startedAt.toISOString(), new Date().toISOString(), errorCode],
+      );
+    } catch {
+      console.error("Worker failure heartbeat could not be recorded.");
+    }
+  }
 } finally {
+  transporter.close();
   await pool.end();
 }

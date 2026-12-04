@@ -1,6 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-const getDatabaseConfig = vi.hoisted(() => vi.fn());
 const checkDatabaseHealth = vi.hoisted(() => vi.fn());
 const checkRedisConnectivity = vi.hoisted(() => vi.fn());
 const getFeedbackMailConfig = vi.hoisted(() => vi.fn());
@@ -8,7 +7,6 @@ const checkNotificationWorkerHealth = vi.hoisted(() => vi.fn());
 const checkWorkerObservability = vi.hoisted(() => vi.fn());
 
 vi.mock("@/lib/database", () => ({
-  getDatabaseConfig,
   checkDatabaseHealth,
   checkNotificationWorkerHealth,
   checkWorkerObservability,
@@ -18,137 +16,231 @@ vi.mock("@/lib/feedback/mail", () => ({ getFeedbackMailConfig }));
 
 import { GET } from "@/app/api/health/route";
 
+const readyDatabase = {
+  connection: "ready",
+  tls: "enabled",
+  schema: "ready",
+  permissions: "ready",
+};
+const readyWorkerDatabase = {
+  credentials: "configured",
+  tls: "enabled",
+  connection: "ready",
+  permissions: "ready",
+};
+const freshWorker = {
+  state: "ready",
+  lastExecution: "succeeded",
+  lastCompletedAt: "2026-12-04T00:00:00.000Z",
+  terminalFailures: 0,
+};
+
+function configureReadyDependencies() {
+  checkDatabaseHealth.mockResolvedValue(readyDatabase);
+  checkRedisConnectivity.mockResolvedValue(true);
+  checkNotificationWorkerHealth.mockResolvedValue(readyWorkerDatabase);
+  checkWorkerObservability.mockResolvedValue(freshWorker);
+  getFeedbackMailConfig.mockReturnValue({ state: "configured" });
+  vi.stubEnv("NOTIFICATION_WORKER_SCHEDULER", "true");
+}
+
 afterEach(() => {
   vi.clearAllMocks();
   vi.unstubAllEnvs();
 });
 
 beforeEach(() => {
-  getDatabaseConfig.mockReturnValue({ state: "missing" });
+  checkDatabaseHealth.mockResolvedValue({
+    connection: "missing",
+    tls: "enabled",
+    schema: "not_checked",
+    permissions: "not_checked",
+  });
   checkRedisConnectivity.mockResolvedValue(false);
-  checkNotificationWorkerHealth.mockResolvedValue(false);
-  checkWorkerObservability.mockResolvedValue({ state: "unavailable", terminalFailures: 0 });
-  getFeedbackMailConfig.mockImplementation((channel: "feedback" | "security") =>
-    channel === "feedback"
-      ? { state: "missing" }
-      : { state: "missing" },
-  );
+  checkNotificationWorkerHealth.mockResolvedValue({
+    credentials: "missing",
+    tls: "disabled",
+    connection: "not_checked",
+    permissions: "not_checked",
+  });
+  checkWorkerObservability.mockResolvedValue({
+    state: "unavailable",
+    lastExecution: "unknown",
+    lastCompletedAt: null,
+    terminalFailures: null,
+  });
+  getFeedbackMailConfig.mockReturnValue({ state: "missing" });
+  vi.stubEnv("NOTIFICATION_WORKER_SCHEDULER", "false");
 });
 
-describe("GET /api/health", () => {
-  it("returns safe unavailable status when database configuration is missing", async () => {
+describe("GET /api/health readiness", () => {
+  it("returns unavailable when the application database is missing", async () => {
     const response = await GET();
     expect(response.status).toBe(503);
     expect(await response.json()).toMatchObject({
       status: "unavailable",
       checks: {
-        website: "ready",
-        database: "missing",
+        website: "alive",
+        database: { connection: "missing", schema: "not_checked" },
       },
     });
   });
 
-  it("returns degraded when database is ready but external services are missing", async () => {
-    getDatabaseConfig.mockReturnValue({
-      state: "configured",
-      url: "postgresql://cyvora_website_runtime:secret@localhost/cyvora",
-    });
-    checkDatabaseHealth.mockResolvedValue(true);
-    checkRedisConnectivity.mockResolvedValue(true);
-    checkNotificationWorkerHealth.mockResolvedValue(false);
+  it("does not report ready when application database privileges fail", async () => {
+    configureReadyDependencies();
+    checkDatabaseHealth.mockResolvedValue({ ...readyDatabase, permissions: "failed" });
+
     const response = await GET();
-    expect(response.status).toBe(200);
-    expect(await response.json()).toMatchObject({ status: "degraded" });
+    expect(response.status).toBe(503);
+    expect(await response.json()).toMatchObject({
+      status: "degraded",
+      checks: { database: { applicationPermissions: "failed" } },
+    });
   });
 
-  it("cannot report ready when the notification worker is unconfigured", async () => {
-    getDatabaseConfig.mockReturnValue({
-      state: "configured",
-      url: "postgresql://cyvora_website_runtime:secret@localhost/cyvora",
-    });
-    checkDatabaseHealth.mockResolvedValue(true);
-    checkRedisConnectivity.mockResolvedValue(true);
-    getFeedbackMailConfig.mockImplementation(() => ({ state: "configured" }));
-    checkNotificationWorkerHealth.mockResolvedValue(false);
+  it("returns unavailable when Redis is unavailable", async () => {
+    configureReadyDependencies();
+    checkRedisConnectivity.mockResolvedValue(false);
 
     const response = await GET();
-    expect(response.status).toBe(200);
+    expect(response.status).toBe(503);
+    expect(await response.json()).toMatchObject({
+      status: "unavailable",
+      checks: { redis: "unavailable" },
+    });
+  });
+
+  it("returns degraded when SMTP is not configured without claiming full readiness", async () => {
+    configureReadyDependencies();
+    getFeedbackMailConfig.mockImplementation((channel: "feedback" | "security") =>
+      channel === "feedback" ? { state: "missing" } : { state: "configured" },
+    );
+
+    const response = await GET();
+    expect(response.status).toBe(503);
+    expect(await response.json()).toMatchObject({
+      status: "degraded",
+      checks: { smtp: { feedback: "missing", security: "configured" } },
+    });
+  });
+
+  it("distinguishes missing worker credentials and permission failures", async () => {
+    configureReadyDependencies();
+    checkNotificationWorkerHealth.mockResolvedValue({
+      credentials: "missing",
+      tls: "disabled",
+      connection: "not_checked",
+      permissions: "not_checked",
+    });
+    const missingResponse = await GET();
+    expect(missingResponse.status).toBe(503);
+    expect(await missingResponse.json()).toMatchObject({
+      checks: { notificationWorker: { credentials: "missing" } },
+    });
+
+    checkNotificationWorkerHealth.mockResolvedValue({
+      ...readyWorkerDatabase,
+      permissions: "failed",
+    });
+    const permissionResponse = await GET();
+    expect(permissionResponse.status).toBe(503);
+    expect(await permissionResponse.json()).toMatchObject({
+      checks: { notificationWorker: { permissions: "failed" } },
+    });
+  });
+
+  it("does not infer a live Cron Job from an unset scheduler assertion", async () => {
+    configureReadyDependencies();
+    vi.stubEnv("NOTIFICATION_WORKER_SCHEDULER", "false");
+
+    const response = await GET();
+    expect(response.status).toBe(503);
     expect(await response.json()).toMatchObject({
       status: "degraded",
       checks: {
         notificationWorker: {
-          database: "unconfigured",
           scheduler: "unconfigured",
-          heartbeat: "unavailable",
+          schedulerExecution: "not_independently_verified",
         },
       },
     });
   });
 
-  it("reports ready only when every required dependency is ready", async () => {
-    getDatabaseConfig.mockReturnValue({
-      state: "configured",
-      url: "postgresql://cyvora_website_runtime:secret@localhost/cyvora",
+  it("reports stale and failed worker runs distinctly", async () => {
+    configureReadyDependencies();
+    checkWorkerObservability.mockResolvedValue({
+      state: "stale",
+      lastExecution: "unknown",
+      lastCompletedAt: null,
+      terminalFailures: null,
     });
-    checkDatabaseHealth.mockResolvedValue(true);
-    checkRedisConnectivity.mockResolvedValue(true);
-    getFeedbackMailConfig.mockImplementation(() => ({ state: "configured" }));
-    checkNotificationWorkerHealth.mockResolvedValue(true);
-    checkWorkerObservability.mockResolvedValue({ state: "ready", terminalFailures: 0 });
-    vi.stubEnv("NOTIFICATION_WORKER_SCHEDULER", "true");
+    const staleResponse = await GET();
+    expect(staleResponse.status).toBe(503);
+    expect(await staleResponse.json()).toMatchObject({
+      checks: { notificationWorker: { heartbeat: "stale", lastExecution: "unknown" } },
+    });
+
+    checkWorkerObservability.mockResolvedValue({
+      ...freshWorker,
+      lastExecution: "failed",
+    });
+    const failedResponse = await GET();
+    expect(failedResponse.status).toBe(503);
+    expect(await failedResponse.json()).toMatchObject({
+      checks: { notificationWorker: { heartbeat: "ready", lastExecution: "failed" } },
+    });
+  });
+
+  it("reports terminal notification failures without exposing error details", async () => {
+    configureReadyDependencies();
+    checkWorkerObservability.mockResolvedValue({
+      ...freshWorker,
+      terminalFailures: 2,
+    });
+
+    const response = await GET();
+    expect(response.status).toBe(503);
+    expect(await response.json()).toMatchObject({
+      checks: { notificationWorker: { terminalFailures: 2 } },
+    });
+  });
+
+  it("reports ready only when every required dependency is ready", async () => {
+    configureReadyDependencies();
 
     const response = await GET();
     expect(response.status).toBe(200);
     expect(await response.json()).toMatchObject({
       status: "ready",
       checks: {
-        website: "ready",
-        database: "ready",
+        website: "alive",
+        database: {
+          connection: "ready",
+          tls: "enabled",
+          schema: "ready",
+          applicationPermissions: "ready",
+        },
         redis: "ready",
         notificationWorker: {
-          database: "ready",
-          scheduler: "configured",
+          credentials: "configured",
+          databaseConnection: "ready",
+          permissions: "ready",
+          scheduler: "operator_configured",
           heartbeat: "ready",
-          terminalFailures: "none",
+          lastExecution: "succeeded",
+          terminalFailures: 0,
         },
-        smtp: { feedback: "configured", security: "configured" },
       },
     });
   });
 
-  it("evaluates every dependency combination without exposing internal values", async () => {
-    for (let mask = 0; mask < 32; mask++) {
-      const databaseReady = Boolean(mask & 1);
-      const redisReady = Boolean(mask & 2);
-      const feedbackReady = Boolean(mask & 4);
-      const securityReady = Boolean(mask & 8);
-      const workerReady = Boolean(mask & 16);
-
-      getDatabaseConfig.mockReturnValue(databaseReady
-        ? { state: "configured", url: "postgresql://cyvora_website_runtime:fixture@localhost/cyvora" }
-        : { state: "missing" });
-      checkDatabaseHealth.mockResolvedValue(databaseReady);
-      checkRedisConnectivity.mockResolvedValue(redisReady);
-      getFeedbackMailConfig.mockImplementation((channel: "feedback" | "security") =>
-        (channel === "feedback" ? feedbackReady : securityReady)
-          ? { state: "configured" }
-          : { state: "missing" },
-      );
-      checkNotificationWorkerHealth.mockResolvedValue(workerReady);
-      checkWorkerObservability.mockResolvedValue(workerReady
-        ? { state: "ready", terminalFailures: 0 }
-        : { state: "unavailable", terminalFailures: 0 });
-      vi.stubEnv("NOTIFICATION_WORKER_SCHEDULER", workerReady ? "true" : "false");
-
-      const response = await GET();
-      const body = await response.json();
-      const expectedReady = databaseReady && redisReady && feedbackReady &&
-        securityReady && workerReady;
-      expect(body.status).toBe(expectedReady
-        ? "ready"
-        : (!databaseReady || !redisReady ? "unavailable" : "degraded"));
-      expect(JSON.stringify(body)).not.toContain("fixture");
-      expect(JSON.stringify(body)).not.toContain("postgresql:");
-    }
+  it("does not expose URLs, credentials, or internal exception text", async () => {
+    configureReadyDependencies();
+    getFeedbackMailConfig.mockReturnValue({ state: "invalid" });
+    const response = await GET();
+    const body = JSON.stringify(await response.json());
+    expect(body).not.toContain("postgresql:");
+    expect(body).not.toContain("smtp-password");
+    expect(body).not.toContain("SQLSTATE");
   });
 });

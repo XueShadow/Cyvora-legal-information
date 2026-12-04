@@ -88,14 +88,20 @@ describe("feedback rate-limit configuration", () => {
     expect(resolveClientAddress(request)).toBe("198.51.100.20");
   });
 
-  it("handles missing forwarding headers and direct trusted-proxy requests", () => {
+  it("fails closed for missing hop configuration and ignores alternate client-IP headers", () => {
     vi.stubEnv("TRUSTED_PROXY", "true");
     vi.stubEnv("TRUSTED_PROXY_HOPS", "1");
     expect(resolveClientAddress(new Request("https://cyvora.example/api/feedback"))).toBeNull();
 
-    const direct = new Request("https://cyvora.example/api/feedback", {
+    const alternateHeader = new Request("https://cyvora.example/api/feedback", {
       headers: { "x-real-ip": "192.0.2.44" },
     });
-    expect(resolveClientAddress(direct)).toBe("192.0.2.44");
+    expect(resolveClientAddress(alternateHeader)).toBeNull();
+
+    vi.stubEnv("TRUSTED_PROXY_HOPS", "");
+    const forwarded = new Request("https://cyvora.example/api/feedback", {
+      headers: { "x-forwarded-for": "198.51.100.20, 203.0.113.10" },
+    });
+    expect(resolveClientAddress(forwarded)).toBeNull();
   });
 });
