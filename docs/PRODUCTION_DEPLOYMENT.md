@@ -24,8 +24,11 @@ measure staging latency to Supabase before production.
 3. Confirm the current remote Supabase migration ledger/schema and role grants
    before any database operation. Do not repair or rerun the duplicate
    `202612040005_worker_observability` ledger entry without explicit approval.
-4. Configure Resend SMTP and verify the sender domain. Set monitored feedback
-   and restricted security recipients; Gmail is valid as a recipient.
+4. Configure the website's SMTP variables in both Render services. If reusing
+   the custom provider configured for Supabase Auth, copy its SMTP connection
+   settings into Render; Supabase does not pass them to this Nodemailer app.
+   Store the password as a Render secret and set monitored feedback and
+   restricted security recipients.
 5. Configure Upstash and verify rate limiting under staging load.
 6. Deploy staging with `TRUSTED_PROXY=false` if the forwarding chain is not
    verified; feedback submissions will fail closed. Only set it true and

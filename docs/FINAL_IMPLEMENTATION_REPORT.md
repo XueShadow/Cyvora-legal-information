@@ -86,7 +86,10 @@ GitHub Actions has not been run for this working tree; no CI URL is available.
   credentials securely and verify them against the hosted project over TLS.
 - Refresh the remote migration ledger/schema/grants and resolve the duplicate
   ledger observation only through the supported, approved workflow.
-- Configure and verify SMTP, recipients, Upstash, Render services, Cron
+- The operator reports that SMTP is configured in Supabase. Copy the custom
+  provider's connection values separately into Render's Web Service and Cron
+  Job; connectivity and delivery are still unverified.
+- Configure and verify notification recipients, Upstash, Render services, Cron
   scheduling, alerts, and trusted proxy hops.
 - Complete Render staging submission, notification, retry, health, and rollback
   checks before production consideration.

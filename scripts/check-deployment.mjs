@@ -1,3 +1,5 @@
+import { readSmtpConfiguration } from "./smtp-config.mjs";
+
 const missing = [];
 const invalid = [];
 
@@ -72,37 +74,15 @@ if (appUrl && workerUrl && appUrl.username === workerUrl.username) {
   invalid.push("DATABASE_URL and DATABASE_WORKER_URL must use separate login identities.");
 }
 
-const smtpHost = read("SMTP_HOST");
-if (smtpHost && smtpHost.toLowerCase() !== "smtp.resend.com") {
-  invalid.push("SMTP_HOST must be smtp.resend.com for the documented Resend setup.");
-}
-const smtpPort = read("SMTP_PORT");
-if (smtpPort && smtpPort !== "465") {
-  invalid.push("SMTP_PORT must be 465 for the documented implicit-TLS Resend setup.");
-}
-const smtpSecure = read("SMTP_SECURE");
-if (smtpSecure && smtpSecure !== "true") {
-  invalid.push("SMTP_SECURE must be true for the documented Resend TLS setup.");
-}
-const smtpUser = read("SMTP_USER");
-if (smtpUser && smtpUser !== "resend") {
-  invalid.push("SMTP_USER must be resend for the documented Resend setup.");
-}
-const smtpPassword = read("SMTP_PASSWORD");
-if (smtpPassword && looksLikePlaceholder(smtpPassword)) {
-  invalid.push("SMTP_PASSWORD still contains a placeholder; set the Resend API key in Render.");
-}
+const smtpConfiguration = readSmtpConfiguration(process.env);
+missing.push(...smtpConfiguration.missing);
+invalid.push(...smtpConfiguration.invalid);
 
-for (const name of ["FEEDBACK_FROM_EMAIL", "FEEDBACK_TO_EMAIL", "SECURITY_REPORT_TO_EMAIL"]) {
+for (const name of ["FEEDBACK_TO_EMAIL", "SECURITY_REPORT_TO_EMAIL"]) {
   const value = read(name);
   if (value && (!isEmail(value) || looksLikePlaceholder(value))) {
     invalid.push(`${name} must be a real email address, not a placeholder.`);
   }
-}
-const sender = process.env.FEEDBACK_FROM_EMAIL?.trim();
-if (sender && isEmail(sender) &&
-    /@(gmail|googlemail|yahoo|outlook|hotmail)\./i.test(sender)) {
-  invalid.push("FEEDBACK_FROM_EMAIL must use a sender domain verified in Resend, not a personal mailbox.");
 }
 
 const redisUrl = read("UPSTASH_REDIS_REST_URL");
@@ -185,5 +165,5 @@ if (missing.length || invalid.length) {
     console.log("Pending: scheduler is not operator-configured; health readiness remains degraded.");
   }
   console.log("External verification still required: database login and grants, Render proxy chain,");
-  console.log("Cron execution, Resend sender-domain verification and delivery, and Upstash connectivity.");
+  console.log("Cron execution, SMTP sender authorization and delivery, and Upstash connectivity.");
 }

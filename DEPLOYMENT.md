@@ -18,7 +18,7 @@ npm run e2e
 ```
 
 `npm run check:deployment` validates required variable names and formats. It
-does not connect to Supabase, Resend, Upstash, or Render, and it does not
+does not connect to Supabase, the SMTP provider, Upstash, or Render, and it does not
 establish that a service is live.
 
 ## Render
@@ -35,5 +35,5 @@ establish that a service is live.
   been created and exercised.
 
 See [docs/RENDER_DEPLOYMENT.md](./docs/RENDER_DEPLOYMENT.md) for the complete
-environment-variable matrix, Supabase/Resend/Upstash setup, staging checklist,
+environment-variable matrix, Supabase/SMTP/Upstash setup, staging checklist,
 and production approval gate.

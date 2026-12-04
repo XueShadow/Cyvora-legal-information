@@ -7,7 +7,7 @@
 | Repository implementation | Render Node Web Service and separate Cron Job are defined in `render.yaml`. |
 | Render Blueprint import | Not verified in a Render account. |
 | Supabase | The last recorded remote ledger has all five website migrations; migration 5 appears twice. It was not re-queried during this audit. Login credentials are not available in the repository. |
-| Resend | SMTP integration is implemented; sender-domain verification and live delivery are not verified. |
+| Supabase SMTP settings | The operator reports SMTP is configured in Supabase. The website's separate Nodemailer connection and live delivery are not verified. |
 | Upstash | Rate limiting is implemented; live connectivity and staging limits are not verified. |
 | Staging / production | Not deployed or verified. |
 
@@ -56,12 +56,12 @@ Blueprint uses `sync: false` for operator-supplied values.
 | `DATABASE_SSL` | Yes | Yes (`true`) | No | Require certificate-verified PostgreSQL TLS. |
 | `DATABASE_WORKER_URL` | Yes | Yes | Yes | Separate, non-privileged notification-worker login. |
 | `DATABASE_WORKER_SSL` | Yes | Yes (`true`) | Yes (`true`) | Require certificate-verified worker PostgreSQL TLS. |
-| `SMTP_HOST` | Yes | Yes | Yes | Resend SMTP host: `smtp.resend.com`. |
-| `SMTP_PORT` | Yes | Yes | Yes | Resend implicit TLS port: `465`. |
-| `SMTP_SECURE` | Yes | Yes | Yes | Set `true` for implicit TLS. |
-| `SMTP_USER` | Yes | Yes | Yes | Resend SMTP user: `resend`. |
-| `SMTP_PASSWORD` | Yes, secret | Yes | Yes | Resend SMTP credential/API key. |
-| `FEEDBACK_FROM_EMAIL` | Yes | Yes | Yes | Sender at a domain verified by Resend. |
+| `SMTP_HOST` | Yes | Yes | Yes | SMTP host from the configured provider. |
+| `SMTP_PORT` | Yes | Yes | Yes | Provider SMTP port (valid range `1`-`65535`). |
+| `SMTP_SECURE` | Yes | Yes | Yes | `true` for implicit TLS; `false` requires STARTTLS. |
+| `SMTP_USER` | Yes | Yes | Yes | SMTP username from the provider. |
+| `SMTP_PASSWORD` | Yes, secret | Yes | Yes | SMTP credential, stored only in Render secrets. |
+| `FEEDBACK_FROM_EMAIL` | Yes | Yes | Yes | Sender address authorized by the SMTP provider. |
 | `FEEDBACK_TO_EMAIL` | Yes | Yes | Yes | Monitored feedback inbox; may be Gmail. |
 | `SECURITY_REPORT_TO_EMAIL` | Yes | Yes | Yes | Restricted security-report inbox; may be Gmail. |
 | `UPSTASH_REDIS_REST_URL` | Yes | Yes | No | Upstash HTTPS REST URL for rate limiting. |
@@ -79,8 +79,16 @@ Blueprint uses `sync: false` for operator-supplied values.
 | `HSTS_ENABLED` | Optional | Yes | No | Enable only after custom-domain HTTPS is verified. |
 | `PORT` | Render-managed | Yes | No | Render-assigned HTTP port; do not hardcode it. |
 
-`.env.example` contains names and safe defaults only. SMTP syntax checks do not
-prove that Resend accepts mail or that a message reaches the inbox.
+`.env.example` contains names and sample values only. SMTP configuration in
+Supabase Auth is separate from the website's Nodemailer runtime: Supabase does
+not automatically pass its Auth SMTP settings to Render or this application.
+If you intend to use the same custom provider, copy the host, port, TLS mode,
+username, password, and authorized sender into Render's **Web Service and
+Cron Job** environment settings. Store the password as a secret. The Render
+preflight validates formats; it does not prove connectivity, provider
+acceptance, or inbox delivery. If Supabase uses its managed/default mailer
+rather than a custom SMTP provider, configure a separate SMTP provider for
+this website.
 
 ## Supabase database
 
@@ -102,17 +110,19 @@ The last recorded remote ledger lists versions `20261203183328`,
 this audit; do not repair, remove, or rerun either entry without a current
 schema/ledger comparison, backup confirmation, dry run, and explicit approval.
 
-## Resend and Gmail recipients
+## SMTP provider and recipients
 
-1. Verify a sender domain in Resend and configure the required DNS records.
-2. Set `SMTP_HOST=smtp.resend.com`, `SMTP_PORT=465`, `SMTP_SECURE=true`, and
-   `SMTP_USER=resend`.
-3. Store the Resend credential in Render as `SMTP_PASSWORD`.
-4. Set `FEEDBACK_FROM_EMAIL` to an address at the verified sender domain.
-5. Set feedback and security recipients to monitored inboxes. Gmail is a valid
-   recipient; it is not required to be the sender.
-6. Use synthetic staging submissions only. A server accepting SMTP is not
-   proof of inbox delivery.
+1. If using Supabase Auth's custom SMTP provider, use its configured SMTP host,
+   port, TLS mode, username, password, and sender address. These settings are
+   not fetched automatically by the website.
+2. Set those same connection values on both the Render Web Service and Cron
+   Job. `SMTP_SECURE=true` uses implicit TLS; `false` requires STARTTLS.
+3. Store `SMTP_PASSWORD` only in Render's secret environment configuration.
+4. Set `FEEDBACK_FROM_EMAIL` to an address authorized by the provider.
+5. Set feedback and security recipients to their respective monitored inboxes;
+   Gmail is supported as a recipient.
+6. Use synthetic staging submissions and verify SMTP acceptance separately
+   from inbox delivery.
 
 Security notification messages contain only the report reference and a generic
 instruction to review the restricted database record; the report description
@@ -156,7 +166,8 @@ descriptions, connection strings, or SMTP credentials in alerts.
 
 1. Use a staging origin and synthetic-only data.
 2. Configure Supabase app/worker logins without changing migration history.
-3. Configure Resend and a controlled inbox; authorize any outbound test email.
+3. Copy the intended custom SMTP provider settings into both Render services
+   and use a controlled inbox; authorize any outbound test email.
 4. Configure Upstash and verify rate limiting under concurrent test requests.
 5. Keep proxy trust disabled until the real Render forwarding chain is
    verified; then configure the correct explicit hop count.

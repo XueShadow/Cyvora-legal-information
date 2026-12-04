@@ -1,5 +1,6 @@
 import nodemailer from "nodemailer";
 import pg from "pg";
+import { readSmtpConfiguration } from "./smtp-config.mjs";
 
 const databaseUrl = process.env.DATABASE_WORKER_URL?.trim();
 if (!databaseUrl) {
@@ -27,31 +28,21 @@ if (process.env.DATABASE_WORKER_SSL !== "true") {
   console.error("DATABASE_WORKER_SSL must be true.");
   process.exit(2);
 }
-const required = [
-  "SMTP_HOST", "SMTP_PORT", "SMTP_SECURE", "SMTP_USER", "SMTP_PASSWORD",
-  "FEEDBACK_FROM_EMAIL",
-];
-const missing = required.filter((name) => !process.env[name]?.trim());
-if (missing.length) {
-  console.error("Notification retry is missing required SMTP configuration.");
+const smtpConfiguration = readSmtpConfiguration(process.env);
+if (smtpConfiguration.missing.length) {
+  console.error(
+    `Notification retry is missing SMTP configuration: ${smtpConfiguration.missing.join(", ")}.`,
+  );
   process.exit(2);
 }
-
-const smtpPort = process.env.SMTP_PORT.trim();
-const smtpHost = process.env.SMTP_HOST.trim();
-const smtpSecure = process.env.SMTP_SECURE.trim();
-const sender = process.env.FEEDBACK_FROM_EMAIL.trim();
-if (
-  smtpHost !== "smtp.resend.com" ||
-  smtpPort !== "465" ||
-  smtpSecure !== "true" ||
-  process.env.SMTP_USER.trim() !== "resend" ||
-  !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(sender) ||
-  /[\r\n]/.test(sender)
-) {
+if (smtpConfiguration.invalid.length || !smtpConfiguration.config) {
   console.error("Notification retry SMTP configuration is invalid.");
+  for (const message of smtpConfiguration.invalid) {
+    console.error(`- ${message}`);
+  }
   process.exit(2);
 }
+const smtp = smtpConfiguration.config;
 
 const pool = new pg.Pool({
   connectionString: databaseUrl,
@@ -60,11 +51,11 @@ const pool = new pg.Pool({
   ssl: { rejectUnauthorized: true },
 });
 const transporter = nodemailer.createTransport({
-  host: smtpHost,
-  port: Number(smtpPort),
-  secure: true,
-  requireTLS: false,
-  auth: { user: process.env.SMTP_USER, pass: process.env.SMTP_PASSWORD },
+  host: smtp.host,
+  port: smtp.port,
+  secure: smtp.secure,
+  requireTLS: !smtp.secure,
+  auth: { user: smtp.user, pass: smtp.password },
   tls: { minVersion: "TLSv1.2" },
   connectionTimeout: 10000,
   greetingTimeout: 10000,
@@ -131,8 +122,8 @@ try {
   for (const row of result.rows) {
     const isSecurity = row.channel === "security";
     const recipient = isSecurity
-      ? process.env.SECURITY_REPORT_TO_EMAIL
-      : process.env.FEEDBACK_TO_EMAIL;
+      ? process.env.SECURITY_REPORT_TO_EMAIL?.trim()
+      : process.env.FEEDBACK_TO_EMAIL?.trim();
     if (!recipient?.trim()) {
       const errorCode = isSecurity
         ? "MISSING_SECURITY_RECIPIENT"
@@ -151,7 +142,7 @@ try {
     const replyEmail = row.reply_email;
     try {
       const sent = await transporter.sendMail({
-        from: process.env.FEEDBACK_FROM_EMAIL,
+        from: smtp.from,
         to: recipient,
         replyTo: replyEmail || undefined,
         subject: `[Cyvora ${row.channel} ${row.public_reference}] ${subject}`,

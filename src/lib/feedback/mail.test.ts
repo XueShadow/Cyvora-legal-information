@@ -116,6 +116,8 @@ describe("sendFeedbackEmail", () => {
       description: "This is a valid feedback description.",
     }, feedbackConfig, "CVR-0123456789ABCDEF0123456789ABCDEF");
     expect(createTransport).toHaveBeenCalledWith(expect.objectContaining({
+      secure: false,
+      requireTLS: true,
       connectionTimeout: 10_000,
       greetingTimeout: 10_000,
       socketTimeout: 20_000,

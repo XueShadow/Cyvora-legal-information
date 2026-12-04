@@ -39,4 +39,20 @@ describe("notification worker startup requirements", () => {
     expect(result.stderr).toContain("DATABASE_WORKER_SSL must be true");
     expect(`${result.stdout}${result.stderr}`).not.toContain("fixture");
   });
+
+  it("rejects malformed custom SMTP configuration without printing credentials", () => {
+    const result = runWorker({
+      DATABASE_WORKER_URL: databaseUrl("cyvora_worker", "fixture"),
+      DATABASE_WORKER_SSL: "true",
+      SMTP_HOST: "smtp.custom.example.test/path",
+      SMTP_PORT: "587",
+      SMTP_SECURE: "false",
+      SMTP_USER: "custom-smtp-user",
+      SMTP_PASSWORD: "private-fixture",
+      FEEDBACK_FROM_EMAIL: "no-reply@example.test",
+    });
+    expect(result.status).toBe(2);
+    expect(result.stderr).toContain("SMTP_HOST");
+    expect(result.stderr).not.toContain("private-fixture");
+  });
 });

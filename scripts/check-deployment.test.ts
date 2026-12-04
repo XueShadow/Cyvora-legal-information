@@ -14,11 +14,11 @@ const validShape = {
   DATABASE_SSL: "true",
   DATABASE_WORKER_URL: databaseUrl("cyvora_worker", "worker-fixture"),
   DATABASE_WORKER_SSL: "true",
-  SMTP_HOST: "smtp.resend.com",
-  SMTP_PORT: "465",
-  SMTP_SECURE: "true",
-  SMTP_USER: "resend",
-  SMTP_PASSWORD: "resend-fixture-token",
+  SMTP_HOST: "smtp.custom.example.test",
+  SMTP_PORT: "587",
+  SMTP_SECURE: "false",
+  SMTP_USER: "custom-smtp-user",
+  SMTP_PASSWORD: "custom-smtp-fixture",
   FEEDBACK_FROM_EMAIL: "no-reply@mail.cyvora.invalid",
   FEEDBACK_TO_EMAIL: "feedback@example.test",
   SECURITY_REPORT_TO_EMAIL: "security@example.test",
@@ -51,7 +51,24 @@ describe("deployment preflight", () => {
     expect(result.stdout).toContain("scheduler is not operator-configured");
     expect(result.stdout).toContain("External verification still required");
     expect(`${result.stdout}${result.stderr}`).not.toContain("app-fixture");
-    expect(`${result.stdout}${result.stderr}`).not.toContain("resend-fixture-token");
+    expect(`${result.stdout}${result.stderr}`).not.toContain("custom-smtp-fixture");
+  });
+
+  it("accepts a custom SMTP provider and rejects malformed connection settings", () => {
+    const accepted = runPreflight(validShape);
+    expect(accepted.status).toBe(0);
+
+    const rejected = runPreflight({
+      ...validShape,
+      SMTP_HOST: "smtp.custom.example.test/path",
+      SMTP_PORT: "70000",
+      SMTP_SECURE: "maybe",
+    });
+    expect(rejected.status).toBe(1);
+    expect(rejected.stderr).toContain("SMTP_HOST");
+    expect(rejected.stderr).toContain("SMTP_PORT");
+    expect(rejected.stderr).toContain("SMTP_SECURE");
+    expect(rejected.stderr).not.toContain("custom-smtp-fixture");
   });
 
   it("rejects shared application and worker identities without printing URL values", () => {

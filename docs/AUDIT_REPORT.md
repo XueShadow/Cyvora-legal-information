@@ -45,9 +45,11 @@ remote Supabase results.
   versions `20261203183328`, `20261203185623`, `20261203192053`,
   `20261203195504`, `20261203201528`, and `20261203202105`, with the last two
   both naming `202612040005_worker_observability`.
-- No Supabase credentials, login credentials, SMTP provider connection, inbox
-  receipt, Upstash connection, Render Blueprint import, Cron execution, custom
-  domain/HTTPS, or staging workflow was verified.
+- The operator reports SMTP is configured in Supabase. The website runtime
+  still needs the provider's SMTP values entered separately in Render; no
+  Render SMTP connection or inbox receipt was verified.
+- No Supabase database login credentials, Upstash connection, Render Blueprint
+  import, Cron execution, custom domain/HTTPS, or staging workflow was verified.
 - The Android release APK, signature, checksum, and version metadata were not
   independently verified in this work.
 - Legal pages remain explicitly draft; qualified legal review and approval are

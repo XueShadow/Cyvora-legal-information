@@ -24,8 +24,10 @@ reports as tests.
 - [ ] Repeat each submission with the same idempotency key and verify there is
       no duplicate record.
 - [ ] Verify anonymous access to private tables is denied.
-- [ ] Configure Resend using its verified sender domain and send only
-      authorized synthetic messages to a controlled recipient inbox.
+- [ ] Copy the intended custom SMTP provider's host, port, TLS mode, username,
+      password, and authorized sender to both Render services. Supabase Auth
+      SMTP settings are not automatically available to the website.
+- [ ] Send only authorized synthetic messages to a controlled recipient inbox.
 - [ ] Verify SMTP server acceptance separately from inbox receipt.
 - [ ] Test SMTP authentication failure, timeout, retry, and terminal failure.
 - [ ] Configure Upstash, test normal and exhausted rate limits, test concurrent
