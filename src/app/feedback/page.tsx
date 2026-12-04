@@ -3,6 +3,7 @@ import { AlertTriangle, MessageSquareText } from "lucide-react";
 import { FeedbackForm } from "@/components/feedback-form";
 import { getFeedbackMailConfig } from "@/lib/feedback/mail";
 import { isFeedbackRateLimitConfigured } from "@/lib/feedback/rate-limit";
+import { getDatabaseConfig } from "@/lib/database";
 import { createPageMetadata, getSiteOrigin } from "@/lib/site-config";
 
 export const metadata = createPageMetadata(
@@ -16,9 +17,11 @@ export const dynamic = "force-dynamic";
 
 export default function FeedbackPage() {
   const mailReady = getFeedbackMailConfig("feedback").state === "configured";
+  const databaseReady =
+    getDatabaseConfig().state === "configured" && process.env.DATABASE_SSL === "true";
   const rateLimitReady = isFeedbackRateLimitConfigured();
   const originReady = getSiteOrigin() !== null;
-  const deliveryReady = mailReady && rateLimitReady && originReady;
+  const deliveryReady = mailReady && databaseReady && rateLimitReady && originReady;
 
   return (
     <main className="page-main" id="main-content">
@@ -36,8 +39,8 @@ export default function FeedbackPage() {
             <div className="notice notice-warning">
               <AlertTriangle aria-hidden="true" size={19} />
               <p>{deliveryReady
-                ? "Email delivery and durable rate-limit settings are present. Service health and delivery are still checked for each submission; the form will show an error if delivery fails."
-                : "Email delivery and durable rate limiting are not fully configured here. Submissions will fail explicitly until the operator configures both services; no success message will be shown."}</p>
+                ? "Email, storage, and durable rate-limit settings are present. Connectivity and delivery are checked for each submission; the form will show an error if a required service is unavailable."
+                : "Email delivery, database storage, or durable rate limiting is not configured. Submissions will be rejected until all required settings are present; no success confirmation will be shown."}</p>
             </div>
             <FeedbackForm />
           </section>

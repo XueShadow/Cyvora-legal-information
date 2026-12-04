@@ -73,7 +73,18 @@ function FeedbackSubmissionForm({ channel }: { channel: FeedbackChannel }) {
         /^CVR-[0-9A-F]{32}$/.test(payload.reference)
         ? payload.reference
         : null;
+      const delivery = typeof payload === "object" && payload !== null &&
+        "delivery" in payload && typeof payload.delivery === "string"
+        ? payload.delivery
+        : "unknown";
 
+      if (delivery === "not_configured") {
+        setResult({
+          kind: "error",
+          message: "Email delivery is unavailable. No submission was confirmed; please try again later.",
+        });
+        return;
+      }
       if (
         !response.ok ||
         typeof payload !== "object" ||
@@ -95,9 +106,6 @@ function FeedbackSubmissionForm({ channel }: { channel: FeedbackChannel }) {
         : "/feedback/confirmation";
       try {
         sessionStorage.setItem(`cyvora:${channel}:reference`, reference);
-        const delivery = "delivery" in payload && typeof payload.delivery === "string"
-          ? payload.delivery
-          : "unknown";
         sessionStorage.setItem(`cyvora:${channel}:delivery`, delivery);
       } catch {
         setResult({

@@ -2,6 +2,7 @@ import { AlertTriangle, ShieldCheck } from "lucide-react";
 import { SecurityReportForm } from "@/components/feedback-form";
 import { getFeedbackMailConfig } from "@/lib/feedback/mail";
 import { isFeedbackRateLimitConfigured } from "@/lib/feedback/rate-limit";
+import { getDatabaseConfig } from "@/lib/database";
 import { createPageMetadata, getSiteOrigin } from "@/lib/site-config";
 
 export const metadata = createPageMetadata(
@@ -16,9 +17,11 @@ export const dynamic = "force-dynamic";
 
 export default function SecurityReportPage() {
   const mailReady = getFeedbackMailConfig("security").state === "configured";
+  const databaseReady =
+    getDatabaseConfig().state === "configured" && process.env.DATABASE_SSL === "true";
   const rateLimitReady = isFeedbackRateLimitConfigured();
   const originReady = getSiteOrigin() !== null;
-  const deliveryReady = mailReady && rateLimitReady && originReady;
+  const deliveryReady = mailReady && databaseReady && rateLimitReady && originReady;
 
   return (
     <main className="page-main" id="main-content">
@@ -36,8 +39,8 @@ export default function SecurityReportPage() {
             <div className="notice notice-warning">
               <AlertTriangle aria-hidden="true" size={19} />
               <p>{deliveryReady
-                ? "The security email and rate-limit settings are present. Service health and delivery are checked for each submission; the form will show an error if delivery fails."
-                : "Private email delivery and durable rate limiting are not fully configured. Do not submit sensitive vulnerability details here until the operator confirms the channel is available."}</p>
+                ? "Private email, storage, and durable rate-limit settings are present. Connectivity and delivery are checked for each submission; the form will show an error if a required service is unavailable."
+                : "Private email, database storage, or durable rate limiting is not configured. Do not submit sensitive vulnerability details until the operator confirms the channel is available."}</p>
             </div>
             <SecurityReportForm />
           </section>

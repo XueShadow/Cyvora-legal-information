@@ -20,8 +20,9 @@
 - The worker uses TLS configuration checks, scoped notification functions,
   bounded claims, retryable failures, safe error codes, heartbeat reporting,
   and non-zero exit status on failed processing.
-- Missing SMTP configuration is retryable and does not produce a success-shaped
-  delivery status.
+- Missing email configuration is rejected before persistence and never produces
+  a success confirmation. Transient SMTP failures after persistence remain
+  retryable through the notification worker.
 - Trusted proxy handling requires explicit hop configuration and avoids
   trusting arbitrary forwarded-IP headers.
 - Render service and Cron Job configuration and deployment/runbook guidance

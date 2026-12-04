@@ -9,7 +9,8 @@ afterEach(() => {
 });
 
 describe("feedback rate-limit configuration", () => {
-  it("requires Upstash URL and token", () => {
+  it("requires HTTPS Upstash settings and a trusted client-address source", () => {
+    vi.stubEnv("NODE_ENV", "production");
     vi.stubEnv("UPSTASH_REDIS_REST_URL", "");
     vi.stubEnv("UPSTASH_REDIS_REST_TOKEN", "");
     expect(isFeedbackRateLimitConfigured()).toBe(false);
@@ -18,8 +19,23 @@ describe("feedback rate-limit configuration", () => {
     vi.stubEnv("UPSTASH_REDIS_REST_TOKEN", "token");
     expect(isFeedbackRateLimitConfigured()).toBe(false);
 
+    vi.stubEnv("UPSTASH_REDIS_REST_URL", "http://redis.example");
+    expect(isFeedbackRateLimitConfigured()).toBe(false);
+
+    vi.stubEnv("UPSTASH_REDIS_REST_URL", "https://redis.example");
+    expect(isFeedbackRateLimitConfigured()).toBe(false);
+    vi.stubEnv("TRUSTED_PROXY", "true");
+    vi.stubEnv("TRUSTED_PROXY_HOPS", "1");
+    vi.stubEnv("UPSTASH_REDIS_REST_TOKEN", "token");
+    expect(isFeedbackRateLimitConfigured()).toBe(true);
+  });
+
+  it("allows local loopback limiting during development with Upstash configured", () => {
+    vi.stubEnv("NODE_ENV", "development");
+    vi.stubEnv("TRUSTED_PROXY", "false");
     vi.stubEnv("UPSTASH_REDIS_REST_URL", "https://redis.example");
     vi.stubEnv("UPSTASH_REDIS_REST_TOKEN", "token");
+
     expect(isFeedbackRateLimitConfigured()).toBe(true);
   });
 

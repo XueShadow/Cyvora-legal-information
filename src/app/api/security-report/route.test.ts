@@ -47,6 +47,22 @@ beforeEach(() => {
 });
 
 describe("POST /api/security-report", () => {
+  it("rejects missing private mail configuration without persisting a report", async () => {
+    getFeedbackMailConfig.mockReturnValue({ state: "missing" });
+    checkFeedbackRateLimit.mockResolvedValue("allowed");
+
+    const response = await POST(requestWith(JSON.stringify({
+      category: "security_report",
+      subject: "Disclosure",
+      description: "This report must not be stored while private email delivery is unavailable.",
+    })));
+
+    expect(response.status).toBe(503);
+    expect(persistSubmission).not.toHaveBeenCalled();
+    expect(sendFeedbackEmail).not.toHaveBeenCalled();
+    expect(updateSubmissionNotification).not.toHaveBeenCalled();
+  });
+
   it("uses a separate security mail destination and rate-limit bucket", async () => {
     const mailConfig = {
       state: "configured" as const,

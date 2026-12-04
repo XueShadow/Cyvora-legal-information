@@ -26,7 +26,10 @@ BEGIN
     IF has_any_column_privilege(current_user, table_name, 'SELECT')
        OR has_any_column_privilege(current_user, table_name, 'INSERT')
        OR has_any_column_privilege(current_user, table_name, 'UPDATE')
-       OR has_table_privilege(current_user, table_name, 'DELETE') THEN
+       OR has_table_privilege(current_user, table_name, 'DELETE')
+       OR has_table_privilege(current_user, table_name, 'TRUNCATE')
+       OR has_table_privilege(current_user, table_name, 'REFERENCES')
+       OR has_table_privilege(current_user, table_name, 'TRIGGER') THEN
       RAISE EXCEPTION 'Unexpected private-table privileges for % on %',
         current_user,
         table_name;

@@ -2,7 +2,7 @@
 
 import { useCallback, useSyncExternalStore } from "react";
 import Link from "next/link";
-import { CheckCircle2 } from "lucide-react";
+import { AlertCircle, CheckCircle2 } from "lucide-react";
 import type { FeedbackChannel } from "@/lib/feedback/rate-limit";
 
 export function FeedbackConfirmation({ channel }: { channel: FeedbackChannel }) {
@@ -20,6 +20,7 @@ export function FeedbackConfirmation({ channel }: { channel: FeedbackChannel }) 
   }, [channel]);
   const confirmation = useSyncExternalStore(subscribe, getSnapshot, () => null);
   const [reference, delivery] = confirmation?.split("|") ?? [null, null];
+  const isSecurity = channel === "security";
 
   return (
     <main className="page-main" id="main-content">
@@ -27,9 +28,25 @@ export function FeedbackConfirmation({ channel }: { channel: FeedbackChannel }) 
         <section className="confirmation-card" aria-live="polite">
           {reference ? (
             <>
-              <CheckCircle2 aria-hidden="true" size={32} />
+              {delivery === "accepted"
+                ? <CheckCircle2 aria-hidden="true" size={32} />
+                : <AlertCircle aria-hidden="true" size={32} />}
               <p className="eyebrow">{channel === "security" ? "SECURITY REPORT" : "FEEDBACK CENTER"}</p>
-              <h1>{channel === "security" ? "Your security report was stored privately." : "Your feedback was stored successfully."}</h1>
+              <h1>
+                {delivery === "accepted"
+                  ? isSecurity
+                    ? "Your security report was stored privately."
+                    : "Your feedback was accepted for email delivery."
+                  : delivery === "failed"
+                    ? isSecurity
+                      ? "Your report is stored privately, but email delivery could not be confirmed."
+                      : "Your feedback is stored, but email delivery could not be confirmed."
+                    : delivery === "not_configured"
+                      ? "Email delivery is not configured."
+                      : delivery === "duplicate"
+                        ? "This submission was already stored."
+                        : "Submission status is not confirmed."}
+              </h1>
               {delivery === "accepted" ? (
                 <p>
                   The configured recipient mail server accepted an acknowledgement.
@@ -57,7 +74,7 @@ export function FeedbackConfirmation({ channel }: { channel: FeedbackChannel }) 
                 Reference: <strong>{reference}</strong>
               </p>
               <p>
-                {channel === "security"
+                {isSecurity
                   ? "No report status or response time is available through this site. Do not repost vulnerability details publicly."
                   : "This site does not provide status tracking. If you retry after an uncertain connection failure, the mailbox may receive a duplicate."}
               </p>

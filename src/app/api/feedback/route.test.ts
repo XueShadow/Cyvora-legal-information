@@ -80,25 +80,21 @@ describe("POST /api/feedback", () => {
     expect(sendFeedbackEmail).not.toHaveBeenCalled();
   });
 
-  it("persists an SMTP failure state that the worker can retry after configuration is restored", async () => {
+  it("rejects missing SMTP configuration without persisting or confirming a submission", async () => {
     getFeedbackMailConfig.mockReturnValue({ state: "missing" });
     checkFeedbackRateLimit.mockResolvedValue("allowed");
     const response = await POST(requestWith(JSON.stringify({
       category: "suggestion",
       subject: "A useful improvement",
-      description: "This is persisted but email acknowledgement is not configured.",
+      description: "This must not be stored while email delivery is unavailable.",
     })));
 
-    expect(response.status).toBe(202);
+    expect(response.status).toBe(503);
+    expect(persistSubmission).not.toHaveBeenCalled();
     expect(sendFeedbackEmail).not.toHaveBeenCalled();
-    expect(updateSubmissionNotification).toHaveBeenCalledWith(
-      expect.stringMatching(/^CVR-[0-9A-F]{32}$/),
-      "failed",
-      "SMTP_NOT_CONFIGURED",
-    );
-    expect(await response.json()).toMatchObject({
-      status: "persisted",
-      delivery: "not_configured",
+    expect(updateSubmissionNotification).not.toHaveBeenCalled();
+    expect(await response.json()).toEqual({
+      error: "Email delivery is unavailable. No submission was stored; please try again later.",
     });
   });
 

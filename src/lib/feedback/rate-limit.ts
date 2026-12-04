@@ -10,7 +10,7 @@ export type FeedbackChannel = "feedback" | "security" | "csp";
 const redisConfigSchema = z.object({
   url: z.string().refine((value) => {
     try {
-      return ["https:", "http:"].includes(new URL(value).protocol);
+      return new URL(value).protocol === "https:";
     } catch {
       return false;
     }
@@ -18,11 +18,23 @@ const redisConfigSchema = z.object({
   token: z.string().min(1),
 });
 
+function hasTrustedClientAddressConfiguration(): boolean {
+  if (process.env.NODE_ENV === "development" && process.env.TRUSTED_PROXY !== "true") {
+    return true;
+  }
+  if (process.env.TRUSTED_PROXY !== "true") return false;
+
+  const rawHops = process.env.TRUSTED_PROXY_HOPS?.trim();
+  if (!rawHops || !/^\d+$/.test(rawHops)) return false;
+  const hops = Number(rawHops);
+  return Number.isInteger(hops) && hops >= 1 && hops <= 10;
+}
+
 export function isFeedbackRateLimitConfigured(): boolean {
   return redisConfigSchema.safeParse({
     url: process.env.UPSTASH_REDIS_REST_URL,
     token: process.env.UPSTASH_REDIS_REST_TOKEN,
-  }).success;
+  }).success && hasTrustedClientAddressConfiguration();
 }
 
 export async function checkRedisConnectivity(): Promise<boolean> {

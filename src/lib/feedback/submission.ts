@@ -147,6 +147,17 @@ export async function processFeedbackSubmission(
     return jsonResponse({ error: "Check the required fields and try again." }, 400);
   }
 
+  const mailConfig = getFeedbackMailConfig(channel);
+  if (mailConfig.state !== "configured") {
+    if (mailConfig.state === "invalid") {
+      console.error(`Cyvora ${channel} email configuration is invalid.`);
+    }
+    return jsonResponse(
+      { error: "Email delivery is unavailable. No submission was stored; please try again later." },
+      503,
+    );
+  }
+
   const databaseConfig = getDatabaseConfig();
   if (databaseConfig.state !== "configured") {
     if (databaseConfig.state === "invalid") {
@@ -184,20 +195,6 @@ export async function processFeedbackSubmission(
       delivery: "duplicate",
       reference: persisted.reference,
     }, 200);
-  }
-
-  const mailConfig = getFeedbackMailConfig(channel);
-  if (mailConfig.state !== "configured") {
-    await updateSubmissionNotification(
-      persisted.reference,
-      "failed",
-      mailConfig.state === "invalid" ? "SMTP_INVALID" : "SMTP_NOT_CONFIGURED",
-    ).catch(() => undefined);
-    return jsonResponse({
-      status: "persisted",
-      delivery: "not_configured",
-      reference: persisted.reference,
-    }, 202);
   }
 
   try {
