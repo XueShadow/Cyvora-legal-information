@@ -421,7 +421,7 @@ export const sitePages: Record<string, SitePage> = {
       {
         heading: "Need help?",
         body: [
-          "Do not send passwords, one-time codes, scan content, or security tokens in a support request. The public support mailbox is not yet configured.",
+          "For help, visit the Support Center. Do not send passwords, one-time codes, scan content, or security tokens in a support request.",
         ],
         links: [{ label: "Support Center", href: "/support" }],
       },

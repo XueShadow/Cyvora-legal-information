@@ -2,6 +2,9 @@ import Link from "next/link";
 import type { PageLink, SitePage } from "@/content/site-pages";
 
 function ContentLink({ link }: { link: PageLink }) {
+  if (link.href.startsWith("mailto:")) {
+    return <a href={link.href}>{link.label}</a>;
+  }
   if (link.external || link.href.startsWith("http")) {
     return (
       <a href={link.href} rel="noreferrer" target="_blank">

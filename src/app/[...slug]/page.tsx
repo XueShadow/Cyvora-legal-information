@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { PageContent } from "@/components/page-content";
 import { sitePages, staticRouteSlugs } from "@/content/site-pages";
+import { getPageWithPublicContacts } from "@/lib/contact-pages";
 import { getSiteOrigin } from "@/lib/site-config";
 
 type RouteParams = { slug: string[] };
@@ -38,7 +39,8 @@ export async function generateMetadata({
 
 export default async function ContentRoute({ params }: { params: Promise<RouteParams> }) {
   const { slug } = await params;
-  const page = sitePages[slug.join("/")];
+  const path = slug.join("/");
+  const page = sitePages[path];
   if (!page) notFound();
-  return <PageContent page={page} />;
+  return <PageContent page={getPageWithPublicContacts(path, page)} />;
 }
