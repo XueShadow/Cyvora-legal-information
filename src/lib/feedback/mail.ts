@@ -2,6 +2,7 @@ import nodemailer from "nodemailer";
 import { z } from "zod";
 import type { FeedbackSubmission } from "@/lib/feedback/schema";
 import type { FeedbackChannel } from "@/lib/feedback/rate-limit";
+import { readSmtpConfiguration } from "./smtp-config.mjs";
 
 const emailSchema = z.email();
 
@@ -27,38 +28,21 @@ function parseEmail(value: string | undefined): string | null {
 }
 
 export function getFeedbackMailConfig(channel: FeedbackChannel = "feedback"): MailConfigResult {
-  const host = process.env.SMTP_HOST?.trim();
-  const user = process.env.SMTP_USER?.trim();
-  const password = process.env.SMTP_PASSWORD;
-  const from = parseEmail(process.env.FEEDBACK_FROM_EMAIL);
-  const to = parseEmail(
-    channel === "security"
-      ? process.env.SECURITY_REPORT_TO_EMAIL
-      : process.env.FEEDBACK_TO_EMAIL,
-  );
-  const portRaw = process.env.SMTP_PORT?.trim();
-  const secureRaw = process.env.SMTP_SECURE?.trim().toLowerCase();
+  const smtp = readSmtpConfiguration(process.env);
+  if (smtp.invalid.length) return { state: "invalid" };
+  if (smtp.missing.length) return { state: "missing" };
+  if (!smtp.config) return { state: "invalid" };
 
-  if (!host || /[\u0000-\u001f\u007f]/.test(host) ||
-      !user || !password || !from || !to || !portRaw || !secureRaw) {
-    return { state: "missing" };
-  }
-  if (!/^\d+$/.test(portRaw) || !["true", "false"].includes(secureRaw)) {
-    return { state: "invalid" };
-  }
-
-  const port = Number(portRaw);
-  if (!Number.isInteger(port) || port < 1 || port > 65535) return { state: "invalid" };
+  const recipientValue = channel === "security"
+    ? process.env.SECURITY_REPORT_TO_EMAIL
+    : process.env.FEEDBACK_TO_EMAIL;
+  const to = parseEmail(recipientValue);
+  if (!to) return recipientValue?.trim() ? { state: "invalid" } : { state: "missing" };
 
   return {
     state: "configured",
     config: {
-      host,
-      port,
-      secure: secureRaw === "true",
-      user,
-      password,
-      from,
+      ...smtp.config,
       to,
       channel,
     },

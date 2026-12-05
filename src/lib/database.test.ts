@@ -1,5 +1,9 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { getDatabaseConfig, getDatabasePool } from "@/lib/database";
+import {
+  getDatabaseConfig,
+  getDatabasePool,
+  updateSubmissionNotification,
+} from "@/lib/database";
 
 afterEach(() => {
   vi.unstubAllEnvs();
@@ -7,6 +11,7 @@ afterEach(() => {
 
 describe("database configuration", () => {
   it("requires a server-only PostgreSQL URL", () => {
+    vi.stubEnv("DATABASE_SSL", "true");
     vi.stubEnv("DATABASE_URL", "");
     expect(getDatabaseConfig()).toEqual({ state: "missing" });
 
@@ -73,5 +78,26 @@ describe("database configuration", () => {
     vi.stubEnv("DATABASE_URL", "postgresql://cyvora_app_login:password@localhost/cyvora");
 
     expect(getDatabasePool()).toBeNull();
+  });
+
+  it("fails closed in production when the CA certificate path is missing", () => {
+    vi.stubEnv("NODE_ENV", "production");
+    vi.stubEnv("DATABASE_SSL", "true");
+    vi.stubEnv("DATABASE_SSL_CA_CERT_PATH", "");
+    vi.stubEnv(
+      "DATABASE_URL",
+      "postgresql://cyvora_app_login:password@db.example.test/cyvora",
+    );
+
+    expect(getDatabaseConfig()).toEqual({ state: "invalid" });
+    expect(getDatabasePool()).toBeNull();
+  });
+
+  it("surfaces notification status updates when database configuration is unavailable", async () => {
+    vi.stubEnv("DATABASE_SSL", "true");
+    vi.stubEnv("DATABASE_URL", "");
+
+    await expect(updateSubmissionNotification("CVR-REFERENCE", "accepted"))
+      .rejects.toThrow("Database configuration is unavailable.");
   });
 });

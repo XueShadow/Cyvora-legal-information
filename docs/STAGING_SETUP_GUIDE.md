@@ -28,7 +28,20 @@ The staging Blueprint defines:
   `starter`, `*/5 * * * *`, command
   `node scripts/retry-notifications.mjs`.
 - The Cron Job receives `DATABASE_WORKER_URL`, but never `DATABASE_URL`.
+- The Cron Job defaults to guarded non-delivery verification. It requires the
+  staging marker, an explicitly configured staging database hostname, and a
+  project ref that match `DATABASE_WORKER_URL`; it records heartbeats without
+  claiming notifications or sending email. The known production project ref is
+  rejected by this mode.
+- The worker fails closed when `NOTIFICATION_WORKER_STAGE` is missing or
+  unknown. Production Cron configuration must explicitly use the `production`
+  stage and delivery mode.
+- Staging is non-delivery-only. `NOTIFICATION_WORKER_NON_DELIVERY` must be
+  `true`; missing or false values, production database fingerprints, and
+  production hostnames are rejected. There is no staging delivery override.
 - `DATABASE_SSL` and `DATABASE_WORKER_SSL` are fixed to `true`.
+- Both services require the Supabase root CA as a Secret File at
+  `/etc/secrets/prod-ca-2021.crt` via `DATABASE_SSL_CA_CERT_PATH`.
 - `NOTIFICATION_WORKER_SCHEDULER` starts `false`; leave it false until the
   Cron service has been independently exercised and a successful worker
   heartbeat is observed.
@@ -46,8 +59,8 @@ Configure these only in an already-approved isolated staging environment:
 
 | Service | Variables |
 |---|---|
-| Web Service | `NEXT_PUBLIC_SITE_URL`, `DATABASE_URL`, `DATABASE_SSL=true`, `DATABASE_WORKER_URL`, `DATABASE_WORKER_SSL=true`, `UPSTASH_REDIS_REST_URL`, `UPSTASH_REDIS_REST_TOKEN`, all `SMTP_*`, `FEEDBACK_FROM_EMAIL`, `FEEDBACK_TO_EMAIL`, `SECURITY_REPORT_TO_EMAIL`, `TRUSTED_PROXY=false`, `NOTIFICATION_WORKER_SCHEDULER=false`, `NOTIFICATION_WORKER_HEARTBEAT_MAX_AGE_MINUTES=30` |
-| Cron Job | `DATABASE_WORKER_URL`, `DATABASE_WORKER_SSL=true`, `SMTP_HOST`, `SMTP_PORT`, `SMTP_SECURE`, `SMTP_USER`, `SMTP_PASSWORD`, `FEEDBACK_FROM_EMAIL`, `FEEDBACK_TO_EMAIL`, `SECURITY_REPORT_TO_EMAIL` |
+| Web Service | `NEXT_PUBLIC_SITE_URL`, `DATABASE_URL`, `DATABASE_SSL=true`, `DATABASE_SSL_CA_CERT_PATH`, `DATABASE_WORKER_URL`, `DATABASE_WORKER_SSL=true`, `UPSTASH_REDIS_REST_URL`, `UPSTASH_REDIS_REST_TOKEN`, all `SMTP_*`, `FEEDBACK_FROM_EMAIL`, `FEEDBACK_TO_EMAIL`, `SECURITY_REPORT_TO_EMAIL`, `TRUSTED_PROXY=false`, `NOTIFICATION_WORKER_SCHEDULER=false`, `NOTIFICATION_WORKER_HEARTBEAT_MAX_AGE_MINUTES=30` |
+| Cron Job | `NOTIFICATION_WORKER_NON_DELIVERY=true`, `NOTIFICATION_WORKER_STAGE=staging`, `NOTIFICATION_WORKER_STAGING_DATABASE_HOST`, `NOTIFICATION_WORKER_STAGING_DATABASE_PROJECT_REF`, `DATABASE_WORKER_URL`, `DATABASE_WORKER_SSL=true`, `DATABASE_SSL_CA_CERT_PATH` |
 
 Database URLs must authenticate as the distinct `cyvora_app_login` and
 `cyvora_worker_login` roles, respectively, against an isolated staging
@@ -62,12 +75,15 @@ address validation. Do not represent CAPTCHA as configured or verified.
 
 ## Verification sequence
 
-Do these steps only after an isolated staging database, Redis, SMTP test
-recipient, and cost-authorized staging services exist:
+Run the non-delivery Cron verification only after an isolated staging
+database, worker credential, verified CA file, and cost-authorized staging
+Cron service exist. Full website and delivery testing additionally requires
+isolated staging Redis, SMTP credentials, and staging-only recipients.
 
 1. Import `render.staging.yaml` as a separate Blueprint; confirm service names,
    branch, Cron plan, command, and schedule before creating anything.
-2. Set staging-only secrets in the staging services. Never copy production
+2. Upload the CA certificate as a Secret File to both staging services at the
+   configured path. Set staging-only secrets in the staging services. Never copy production
    connection strings or SMTP/Redis secrets.
 3. Run `npm run check:deployment` in the Web Service build. It validates
    variable shape only, not connectivity.
@@ -79,24 +95,29 @@ recipient, and cost-authorized staging services exist:
    request. Establish the Render `X-Forwarded-For` chain and set
    `TRUSTED_PROXY=true` plus an evidence-based `TRUSTED_PROXY_HOPS` only after
    that check.
-6. Verify SMTP authentication, then send one controlled message to the
-   explicitly approved staging recipient. Confirm provider acceptance and
-   inbox delivery separately.
+6. Verify SMTP authentication only when proceeding to delivery testing, then
+   send one controlled message to the explicitly approved staging recipient.
+   Confirm provider acceptance and inbox delivery separately.
 7. Submit synthetic feedback and security reports to staging only. Verify
    private persistence, duplicate/idempotency behavior, rate limiting, email
    routing, retry behavior, terminal failure behavior, and safe logs. Never
    create test records in production.
-8. Run the separate Cron Job once with a synthetic pending notification. Verify
-   claim, attempt count, final status, and a fresh heartbeat. Exercise retry
-   and duplicate behavior before relying on the schedule.
-9. Confirm the actual Cron schedule in Render and at least one scheduled
+8. Allow one scheduled staging Cron execution in guarded non-delivery mode.
+    Verify startup and completion heartbeats, a clean exit, and the health
+    response's `lastExecution: non_delivery`. This mode never claims queue
+    records, changes notification status, or sends email. It is not evidence
+    that delivery or retry behavior works.
+9. Do not switch the staging Cron into delivery mode. This worker intentionally
+   has no staging delivery path; validate delivery only through a separately
+   reviewed and approved isolated test mechanism.
+10. Confirm the actual Cron schedule in Render and at least one scheduled
    execution. Only then change Web Service `NOTIFICATION_WORKER_SCHEDULER` to
    `true`.
-10. Require `/api/health/live` HTTP 200 and `/api/health` HTTP 200. The
+11. Require `/api/health/live` HTTP 200 and `/api/health` HTTP 200. The
     readiness report must show verified database TLS and permissions, Redis,
     feedback rate-limit configuration, SMTP configuration, worker scheduler
     assertion, successful heartbeat, and zero terminal failures.
-11. Record sanitized evidence, test counts, service/deployment identifiers,
+12. Record sanitized evidence, test counts, service/deployment identifiers,
     and timestamps in [`STAGING_VERIFICATION_REPORT.md`](./STAGING_VERIFICATION_REPORT.md).
 
 Do not declare staging ready unless every external dependency and workflow

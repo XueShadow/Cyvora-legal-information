@@ -16,6 +16,8 @@ services:
         sync: false
       - key: DATABASE_SSL
         value: "true"
+      - key: DATABASE_SSL_CA_CERT_PATH
+        value: /etc/secrets/prod-ca-2021.crt
       # This must use cyvora_worker_login and remain separate from DATABASE_URL.
       - key: DATABASE_WORKER_URL
         sync: false
@@ -78,6 +80,12 @@ services:
         sync: false
       - key: DATABASE_WORKER_SSL
         value: "true"
+      - key: DATABASE_SSL_CA_CERT_PATH
+        value: /etc/secrets/prod-ca-2021.crt
+      - key: NOTIFICATION_WORKER_STAGE
+        value: production
+      - key: NOTIFICATION_WORKER_NON_DELIVERY
+        value: "false"
       - key: SMTP_HOST
         value: smtp.resend.com
       - key: SMTP_PORT

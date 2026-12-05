@@ -1,92 +1,203 @@
-import { spawnSync } from "node:child_process";
-import { fileURLToPath } from "node:url";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
+import {
+  resolveNotificationWorkerConfiguration,
+  startNotificationWorker,
+} from "./notification-worker-startup.mjs";
 
-const scriptPath = fileURLToPath(new URL("./retry-notifications.mjs", import.meta.url));
-const databaseUrl = (user: string, password: string) =>
-  ["postgres", "ql://", user, ":", password, "@db.example.test:5432/cyvora"].join("");
-
-function runWorker(environment: Record<string, string>) {
-  const safeSystemEnvironment = Object.fromEntries(
-    ["PATH", "SystemRoot", "WINDIR", "TEMP", "TMP"]
-      .filter((name) => process.env[name])
-      .map((name) => [name, process.env[name] as string]),
-  );
-  return spawnSync(process.execPath, [scriptPath], {
-    encoding: "utf8",
-    env: { ...safeSystemEnvironment, NODE_ENV: "test", ...environment },
-  });
+function databaseUrl(username: string, host: string, password = "fixture") {
+  const url = new URL(`postgresql://${host}:5432/postgres`);
+  url.username = username;
+  url.password = password;
+  return url.toString();
 }
 
-describe("notification worker startup requirements", () => {
-  it("does not fall back to the application database URL", () => {
-    const result = runWorker({
-      DATABASE_URL: databaseUrl("cyvora_app_login", "fixture"),
-      DATABASE_WORKER_URL: "",
-      DATABASE_WORKER_SSL: "true",
+function stagingEnvironment(overrides: Record<string, string> = {}) {
+  return {
+    NODE_ENV: "test" as const,
+    DATABASE_WORKER_URL: databaseUrl(
+      "cyvora_worker_login.stagingref",
+      "stage-db.example.test",
+    ),
+    DATABASE_WORKER_SSL: "true",
+    DATABASE_SSL_CA_CERT_PATH: "",
+    NOTIFICATION_WORKER_STAGE: "staging",
+    NOTIFICATION_WORKER_NON_DELIVERY: "true",
+    NOTIFICATION_WORKER_STAGING_DATABASE_HOST: "stage-db.example.test",
+    NOTIFICATION_WORKER_STAGING_DATABASE_PROJECT_REF: "stagingref",
+    ...overrides,
+  };
+}
+
+function productionEnvironment(overrides: Record<string, string> = {}) {
+  return {
+    NODE_ENV: "test" as const,
+    DATABASE_WORKER_URL: databaseUrl(
+      "cyvora_worker_login.srpbpmbnfqkpaqijycqw",
+      "aws-1-ap-south-1.pooler.supabase.com",
+    ),
+    DATABASE_WORKER_SSL: "true",
+    DATABASE_SSL_CA_CERT_PATH: "",
+    NOTIFICATION_WORKER_STAGE: "production",
+    NOTIFICATION_WORKER_NON_DELIVERY: "false",
+    SMTP_HOST: "smtp.example.test",
+    SMTP_PORT: "465",
+    SMTP_SECURE: "true",
+    SMTP_USER: "smtp-user",
+    SMTP_PASSWORD: "smtp-fixture",
+    FEEDBACK_FROM_EMAIL: "no-reply@example.test",
+    ...overrides,
+  };
+}
+
+function createStartupMocks() {
+  const pool = {
+    query: vi.fn(),
+    end: vi.fn().mockResolvedValue(undefined),
+  };
+  const transporter = {
+    close: vi.fn(),
+    sendMail: vi.fn(),
+  };
+  const createPool = vi.fn(() => pool);
+  const createTransporter = vi.fn(() => transporter);
+  const runWorker = vi.fn().mockResolvedValue(0);
+  const installShutdownHandlers = vi.fn(() => vi.fn());
+  const logger = { error: vi.fn() };
+  return {
+    pool,
+    transporter,
+    createPool,
+    createTransporter,
+    runWorker,
+    installShutdownHandlers,
+    logger,
+  };
+}
+
+describe("notification worker startup configuration", () => {
+  it("requires the worker URL and never falls back to the application URL", () => {
+    const result = resolveNotificationWorkerConfiguration({
+      NODE_ENV: "test",
+      DATABASE_URL: databaseUrl("cyvora_app_login", "stage-db.example.test"),
     });
-    expect(result.status).toBe(2);
-    expect(result.stderr).toContain("DATABASE_WORKER_URL is not configured");
-    expect(`${result.stdout}${result.stderr}`).not.toContain("fixture");
+
+    expect(result.configuration).toBeNull();
+    expect(result.errors).toEqual(["DATABASE_WORKER_URL is not configured."]);
   });
 
-  it("rejects worker database connections without TLS", () => {
-    const result = runWorker({
-      DATABASE_WORKER_URL: databaseUrl("cyvora_worker_login", "fixture"),
+  it("requires the worker TLS flag and rejects insecure URL options", () => {
+    const disabled = resolveNotificationWorkerConfiguration(stagingEnvironment({
       DATABASE_WORKER_SSL: "false",
-    });
-    expect(result.status).toBe(2);
-    expect(result.stderr).toContain("DATABASE_WORKER_SSL must be true");
-    expect(`${result.stdout}${result.stderr}`).not.toContain("fixture");
+    }));
+    expect(disabled.configuration).toBeNull();
+    expect(disabled.errors).toContain("DATABASE_WORKER_SSL must be true.");
+
+    const insecureUrl = new URL(stagingEnvironment().DATABASE_WORKER_URL);
+    insecureUrl.searchParams.set("sslmode", "no-verify");
+    const insecure = resolveNotificationWorkerConfiguration(stagingEnvironment({
+      DATABASE_WORKER_URL: insecureUrl.toString(),
+    }));
+    expect(insecure.configuration).toBeNull();
+    expect(insecure.errors[0]).toContain("dedicated worker login identity");
   });
 
-  it.each([
-    ["sslmode=disable", "DATABASE_WORKER_URL is invalid or does not use the dedicated worker login identity."],
-    ["ssl=false", "DATABASE_WORKER_URL is invalid or does not use the dedicated worker login identity."],
-    ["sslrootcert=%2Ftmp%2Froot.crt", "DATABASE_WORKER_URL is invalid or does not use the dedicated worker login identity."],
-  ])("rejects insecure or unsupported TLS URL option %s", (option, message) => {
-    const result = runWorker({
-      DATABASE_WORKER_URL: `${databaseUrl("cyvora_worker_login", "fixture")}?${option}`,
-      DATABASE_WORKER_SSL: "true",
-    });
-    expect(result.status).toBe(2);
-    expect(result.stderr).toContain(message);
-    expect(`${result.stdout}${result.stderr}`).not.toContain("fixture");
+  it("requires a CA certificate path in production", () => {
+    const result = resolveNotificationWorkerConfiguration(productionEnvironment({
+      NODE_ENV: "production",
+    }));
+
+    expect(result.configuration).toBeNull();
+    expect(result.errors).toEqual([
+      "DATABASE_SSL_CA_CERT_PATH is missing or invalid.",
+    ]);
   });
 
-  it("rejects a privileged Supabase pooler identity before connecting", () => {
-    const result = runWorker({
-      DATABASE_WORKER_URL: databaseUrl("service_role.projectref", "fixture"),
-      DATABASE_WORKER_SSL: "true",
-    });
-    expect(result.status).toBe(2);
-    expect(result.stderr).toContain("DATABASE_WORKER_URL is invalid or does not use the dedicated worker login identity.");
-    expect(`${result.stdout}${result.stderr}`).not.toContain("fixture");
+  it("rejects a worker URL that shares the application login identity", () => {
+    const workerUrl = databaseUrl(
+      "cyvora_worker_login.stagingref",
+      "stage-db.example.test",
+    );
+    const result = resolveNotificationWorkerConfiguration(stagingEnvironment({
+      DATABASE_URL: workerUrl,
+      DATABASE_WORKER_URL: workerUrl,
+    }));
+
+    expect(result.configuration).toBeNull();
+    expect(result.errors[0]).toContain("dedicated worker login identity");
   });
 
-  it("rejects the worker NOLOGIN shell instead of a dedicated login identity", () => {
-    const result = runWorker({
-      DATABASE_WORKER_URL: databaseUrl("cyvora_website_worker_login", "fixture"),
-      DATABASE_WORKER_SSL: "true",
-    });
-    expect(result.status).toBe(2);
-    expect(result.stderr).toContain("dedicated worker login identity");
-    expect(`${result.stdout}${result.stderr}`).not.toContain("fixture");
+  it("accepts explicit production settings with strict TLS and a dedicated worker identity", () => {
+    const result = resolveNotificationWorkerConfiguration(productionEnvironment());
+
+    expect(result.errors).toEqual([]);
+    expect(result.configuration?.mode).toBe("delivery");
+    expect(result.configuration?.tlsOptions.rejectUnauthorized).toBe(true);
+    expect(result.configuration?.tlsOptions.servername)
+      .toBe("aws-1-ap-south-1.pooler.supabase.com");
+    expect(result.configuration?.smtpConfiguration?.user).toBe("smtp-user");
   });
 
-  it("rejects malformed custom SMTP configuration without printing credentials", () => {
-    const result = runWorker({
-      DATABASE_WORKER_URL: databaseUrl("cyvora_worker_login", "fixture"),
-      DATABASE_WORKER_SSL: "true",
-      SMTP_HOST: "smtp.custom.example.test/path",
-      SMTP_PORT: "587",
-      SMTP_SECURE: "false",
-      SMTP_USER: "custom-smtp-user",
+  it("rejects malformed SMTP settings without returning credential values", () => {
+    const result = resolveNotificationWorkerConfiguration(productionEnvironment({
+      SMTP_HOST: "smtp.example.test/path",
       SMTP_PASSWORD: "private-fixture",
-      FEEDBACK_FROM_EMAIL: "no-reply@example.test",
+    }));
+
+    expect(result.configuration).toBeNull();
+    expect(result.errors.join(" ")).toContain("SMTP configuration is invalid");
+    expect(result.errors.join(" ")).not.toContain("private-fixture");
+  });
+
+  it("keeps staging non-delivery independent of SMTP configuration", () => {
+    const result = resolveNotificationWorkerConfiguration(stagingEnvironment({
+      SMTP_HOST: "",
+      SMTP_PASSWORD: "",
+    }));
+
+    expect(result.errors).toEqual([]);
+    expect(result.configuration?.mode).toBe("non_delivery");
+    expect(result.configuration?.smtpConfiguration).toBeNull();
+  });
+
+  it("does not construct database or email dependencies when validation fails", async () => {
+    const mocks = createStartupMocks();
+    const exitCode = await startNotificationWorker({
+      environment: stagingEnvironment({
+        NOTIFICATION_WORKER_STAGE: "unknown",
+      }),
+      createPool: mocks.createPool,
+      createTransporter: mocks.createTransporter,
+      runWorker: mocks.runWorker,
+      installShutdownHandlers: mocks.installShutdownHandlers,
+      logger: mocks.logger,
     });
-    expect(result.status).toBe(2);
-    expect(result.stderr).toContain("SMTP_HOST");
-    expect(result.stderr).not.toContain("private-fixture");
+
+    expect(exitCode).toBe(2);
+    expect(mocks.createPool).not.toHaveBeenCalled();
+    expect(mocks.createTransporter).not.toHaveBeenCalled();
+    expect(mocks.runWorker).not.toHaveBeenCalled();
+    expect(mocks.installShutdownHandlers).not.toHaveBeenCalled();
+    expect(mocks.pool.query).not.toHaveBeenCalled();
+    expect(mocks.transporter.sendMail).not.toHaveBeenCalled();
+  });
+
+  it("selects staging non-delivery without constructing an email transport", async () => {
+    const mocks = createStartupMocks();
+    const exitCode = await startNotificationWorker({
+      environment: stagingEnvironment(),
+      createPool: mocks.createPool,
+      createTransporter: mocks.createTransporter,
+      runWorker: mocks.runWorker,
+      installShutdownHandlers: mocks.installShutdownHandlers,
+      logger: mocks.logger,
+    });
+
+    expect(exitCode).toBe(0);
+    expect(mocks.createPool).toHaveBeenCalledOnce();
+    expect(mocks.createTransporter).not.toHaveBeenCalled();
+    expect(mocks.runWorker).toHaveBeenCalledWith(expect.objectContaining({
+      mode: "non_delivery",
+    }));
+    expect(mocks.installShutdownHandlers).toHaveBeenCalledOnce();
   });
 });

@@ -38,6 +38,7 @@ export async function GET() {
     securityMail === "configured";
   const workerReady =
     workerDatabase.credentials === "configured" &&
+    workerDatabase.identity === "verified" &&
     workerDatabase.tls === "enabled" &&
     workerDatabase.connection === "ready" &&
     workerDatabase.permissions === "ready" &&
@@ -77,6 +78,7 @@ export async function GET() {
         },
         notificationWorker: {
           credentials: workerDatabase.credentials,
+          identity: workerDatabase.identity,
           tls: workerDatabase.tls,
           databaseConnection: workerDatabase.connection,
           permissions: workerDatabase.permissions,

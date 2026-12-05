@@ -12,6 +12,7 @@ const validShape = {
   NEXT_PUBLIC_SITE_URL: "https://staging.cyvora.invalid/",
   DATABASE_URL: databaseUrl("cyvora_app_login", "app-fixture"),
   DATABASE_SSL: "true",
+  DATABASE_SSL_CA_CERT_PATH: "/etc/secrets/prod-ca-2021.crt",
   DATABASE_WORKER_URL: databaseUrl("cyvora_worker_login", "worker-fixture"),
   DATABASE_WORKER_SSL: "true",
   SMTP_HOST: "smtp.custom.example.test",
@@ -99,6 +100,17 @@ describe("deployment preflight", () => {
     expect(shellRoles.stderr).toContain("DATABASE_URL must use the cyvora_app_login login role.");
   });
 
+  it("rejects URL-encoded database credential placeholders without printing them", () => {
+    const placeholderPassword = encodeURIComponent("<existing-app-role-password>");
+    const result = runPreflight({
+      ...validShape,
+      DATABASE_URL: databaseUrl("cyvora_app_login.projectref", placeholderPassword),
+    });
+    expect(result.status).toBe(1);
+    expect(result.stderr).toContain("DATABASE_URL still contains placeholder credentials.");
+    expect(result.stderr).not.toContain("existing-app-role-password");
+  });
+
   it("accepts verified TLS URL modes and rejects options that can weaken verification", () => {
     const verifiedModes = runPreflight({
       ...validShape,
@@ -131,5 +143,25 @@ describe("deployment preflight", () => {
     expect(result.stderr).toContain("DATABASE_WORKER_URL");
     expect(result.stderr).toContain("SMTP_PASSWORD");
     expect(result.stderr).not.toContain("postgresql:");
+  });
+
+  it("requires an absolute CA certificate path without exposing its value", () => {
+    const missing = runPreflight({
+      ...validShape,
+      DATABASE_SSL_CA_CERT_PATH: "",
+    });
+    expect(missing.status).toBe(1);
+    expect(missing.stderr).toContain("DATABASE_SSL_CA_CERT_PATH");
+    expect(missing.stderr).not.toContain("prod-ca-2021.crt");
+
+    const relative = runPreflight({
+      ...validShape,
+      DATABASE_SSL_CA_CERT_PATH: "certs/root.crt",
+    });
+    expect(relative.status).toBe(1);
+    expect(relative.stderr).toContain(
+      "DATABASE_SSL_CA_CERT_PATH must be an absolute path to the Supabase CA certificate.",
+    );
+    expect(relative.stderr).not.toContain("certs/root.crt");
   });
 });
