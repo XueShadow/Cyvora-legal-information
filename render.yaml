@@ -9,6 +9,16 @@ services:
     startCommand: npm start
     healthCheckPath: /api/health/live
     envVars:
+      - key: NODE_ENV
+        value: production
+      - key: DEPLOYMENT_ENV
+        value: production
+      - key: NOTIFICATION_WORKER_STAGE
+        value: production
+      - key: NOTIFICATION_WORKER_NON_DELIVERY
+        value: "false"
+      - key: NOTIFICATION_WORKER_ALLOW_STAGING_DELIVERY
+        value: "false"
       - key: NEXT_PUBLIC_SITE_URL
         sync: false
       # Use the dedicated application login, not a NOLOGIN shell role.
@@ -75,6 +85,12 @@ services:
     schedule: "*/5 * * * *"
     startCommand: node scripts/retry-notifications.mjs
     envVars:
+      - key: NODE_ENV
+        value: production
+      - key: DEPLOYMENT_ENV
+        value: production
+      - key: NOTIFICATION_WORKER_ALLOW_STAGING_DELIVERY
+        value: "false"
       # The cron worker uses the same dedicated worker identity as the web health check.
       - key: DATABASE_WORKER_URL
         sync: false

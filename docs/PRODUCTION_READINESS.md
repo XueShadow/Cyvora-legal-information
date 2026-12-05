@@ -1,5 +1,10 @@
 # Production Readiness
 
+> Historical local verification snapshot. These test counts and external
+> verification statements predate the 2026-12-06 audit; the current readiness
+> status is **NOT READY**. See
+> [STAGING_VERIFICATION_REPORT.md](./STAGING_VERIFICATION_REPORT.md).
+
 Classification: **NOT READY**.
 
 ## Verified locally

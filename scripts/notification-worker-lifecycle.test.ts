@@ -32,7 +32,8 @@ function productionWorkerUrl(username = "cyvora_worker_login.srpbpmbnfqkpaqijycq
 
 function productionWorkerEnvironment() {
   return {
-    NODE_ENV: "test" as const,
+    NODE_ENV: "production" as const,
+    DEPLOYMENT_ENV: "production",
     DATABASE_WORKER_URL: productionWorkerUrl(),
     NOTIFICATION_WORKER_STAGE: "production",
     NOTIFICATION_WORKER_NON_DELIVERY: "false",
@@ -165,9 +166,11 @@ describe("notification worker lifecycle", () => {
       mode: "non_delivery",
       environment: {
         NODE_ENV: "production",
+        DEPLOYMENT_ENV: "staging",
         DATABASE_WORKER_URL: stagingWorkerUrl(),
         NOTIFICATION_WORKER_NON_DELIVERY: "true",
         NOTIFICATION_WORKER_STAGE: "staging",
+        NOTIFICATION_WORKER_ALLOW_STAGING_DELIVERY: "false",
         NOTIFICATION_WORKER_STAGING_DATABASE_HOST: "stage-db.example.test",
         NOTIFICATION_WORKER_STAGING_DATABASE_PROJECT_REF: "stagingref",
       },
@@ -194,9 +197,12 @@ describe("notification worker lifecycle", () => {
 
   it("accepts only explicit non-delivery mode for a verified staging target", () => {
     const staging = {
+      NODE_ENV: "production",
+      DEPLOYMENT_ENV: "staging",
       DATABASE_WORKER_URL: stagingWorkerUrl(),
       NOTIFICATION_WORKER_NON_DELIVERY: "true",
       NOTIFICATION_WORKER_STAGE: "staging",
+      NOTIFICATION_WORKER_ALLOW_STAGING_DELIVERY: "false",
       NOTIFICATION_WORKER_STAGING_DATABASE_HOST: "stage-db.example.test",
       NOTIFICATION_WORKER_STAGING_DATABASE_PROJECT_REF: "stagingref",
     };
@@ -241,13 +247,27 @@ describe("notification worker lifecycle", () => {
         ...staging,
         DATABASE_WORKER_URL: "not-a-url",
       },
+      {
+        ...staging,
+        DATABASE_WORKER_URL:
+          "postgresql://stage-db.example.test:5433/postgres",
+      },
+      {
+        ...staging,
+        DATABASE_WORKER_URL:
+          "postgresql://stage-db.example.test:5432/wrong_database",
+      },
+      {
+        ...staging,
+        DEPLOYMENT_ENV: "production",
+      },
     ]) {
       expect(resolveNotificationWorkerMode(invalid)).toBeNull();
     }
 
     const production = productionWorkerEnvironment();
     expect(resolveNotificationWorkerMode(production)).toBe("delivery");
-    for (const invalid of [
+    for (const [caseIndex, invalid] of [
       { ...production, NOTIFICATION_WORKER_STAGE: undefined },
       { ...production, NOTIFICATION_WORKER_STAGE: "unknown" },
       { ...production, NOTIFICATION_WORKER_NON_DELIVERY: undefined },
@@ -268,8 +288,10 @@ describe("notification worker lifecycle", () => {
         NOTIFICATION_WORKER_STAGING_DATABASE_HOST: "stage-db.example.test",
       },
       { ...production, NOTIFICATION_WORKER_ALLOW_STAGING_DELIVERY: "true" },
-    ]) {
-      expect(resolveNotificationWorkerMode(invalid)).toBeNull();
+      { ...production, DEPLOYMENT_ENV: "staging" },
+      { ...production, NODE_ENV: "development" },
+    ].entries()) {
+      expect(resolveNotificationWorkerMode(invalid), `invalid production case ${caseIndex}`).toBeNull();
     }
     expect(resolveNotificationWorkerMode({})).toBeNull();
   });

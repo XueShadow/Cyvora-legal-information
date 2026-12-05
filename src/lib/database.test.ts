@@ -4,12 +4,38 @@ import {
   getDatabasePool,
   updateSubmissionNotification,
 } from "@/lib/database";
+import { matchesDatabaseEndpoint } from "@/lib/database-identity.mjs";
 
 afterEach(() => {
   vi.unstubAllEnvs();
 });
 
 describe("database configuration", () => {
+  it("matches complete approved endpoints and rejects malformed endpoint variants", () => {
+    const production = {
+      host: "aws-1-ap-south-1.pooler.supabase.com",
+      projectRef: "srpbpmbnfqkpaqijycqw",
+      port: 5432,
+      database: "postgres",
+    };
+    expect(matchesDatabaseEndpoint(
+      new URL("postgresql://cyvora_app_login.srpbpmbnfqkpaqijycqw:password@aws-1-ap-south-1.pooler.supabase.com:5432/postgres"),
+      production,
+    )).toBe(true);
+    expect(matchesDatabaseEndpoint(
+      new URL("postgresql://cyvora_app_login.srpbpmbnfqkpaqijycqw:password@aws-1-ap-south-1.pooler.supabase.com:5433/postgres"),
+      production,
+    )).toBe(false);
+    expect(matchesDatabaseEndpoint(
+      new URL("postgresql://cyvora_app_login.srpbpmbnfqkpaqijycqw:password@aws-1-ap-south-1.pooler.supabase.com:5432/wrong_database"),
+      production,
+    )).toBe(false);
+    expect(matchesDatabaseEndpoint(
+      new URL("postgresql://cyvora_app_login.otherref:password@aws-1-ap-south-1.pooler.supabase.com:5432/postgres"),
+      production,
+    )).toBe(false);
+  });
+
   it("requires a server-only PostgreSQL URL", () => {
     vi.stubEnv("DATABASE_SSL", "true");
     vi.stubEnv("DATABASE_URL", "");
@@ -91,6 +117,48 @@ describe("database configuration", () => {
 
     expect(getDatabaseConfig()).toEqual({ state: "invalid" });
     expect(getDatabasePool()).toBeNull();
+  });
+
+  it("pins the production application endpoint to the Supabase pooler project", () => {
+    vi.stubEnv("NODE_ENV", "production");
+    vi.stubEnv("DEPLOYMENT_ENV", "production");
+    vi.stubEnv("NOTIFICATION_WORKER_STAGE", "production");
+    vi.stubEnv("NOTIFICATION_WORKER_NON_DELIVERY", "false");
+    vi.stubEnv("NOTIFICATION_WORKER_ALLOW_STAGING_DELIVERY", "false");
+    vi.stubEnv("DATABASE_SSL", "true");
+    vi.stubEnv("DATABASE_SSL_CA_CERT_PATH", "/etc/secrets/prod-ca-2021.crt");
+    vi.stubEnv(
+      "DATABASE_URL",
+      "postgresql://cyvora_app_login.wrongref:password@wrong.example.test:5432/postgres",
+    );
+
+    expect(getDatabaseConfig()).toEqual({ state: "invalid" });
+  });
+
+  it("rejects missing staging endpoint values and production endpoints in staging", () => {
+    vi.stubEnv("NODE_ENV", "production");
+    vi.stubEnv("DEPLOYMENT_ENV", "staging");
+    vi.stubEnv("NOTIFICATION_WORKER_STAGE", "staging");
+    vi.stubEnv("NOTIFICATION_WORKER_NON_DELIVERY", "true");
+    vi.stubEnv("NOTIFICATION_WORKER_ALLOW_STAGING_DELIVERY", "false");
+    vi.stubEnv("DATABASE_SSL", "true");
+    vi.stubEnv("DATABASE_SSL_CA_CERT_PATH", "/etc/secrets/staging-ca.crt");
+    vi.stubEnv(
+      "DATABASE_URL",
+      "postgresql://cyvora_app_login.productionref:password@aws-1-ap-south-1.pooler.supabase.com:5432/postgres",
+    );
+
+    expect(getDatabaseConfig()).toEqual({ state: "invalid" });
+
+    vi.stubEnv("DATABASE_EXPECTED_HOST", "stage-db.example.test");
+    vi.stubEnv("DATABASE_EXPECTED_PROJECT_REF", "stagingref");
+    vi.stubEnv("DATABASE_EXPECTED_DATABASE", "postgres");
+    vi.stubEnv("DATABASE_EXPECTED_PORT", "5432");
+    vi.stubEnv(
+      "DATABASE_URL",
+      "postgresql://cyvora_app_login.productionref:password@aws-1-ap-south-1.pooler.supabase.com:5432/postgres",
+    );
+    expect(getDatabaseConfig()).toEqual({ state: "invalid" });
   });
 
   it("surfaces notification status updates when database configuration is unavailable", async () => {

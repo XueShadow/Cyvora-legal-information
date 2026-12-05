@@ -1,8 +1,16 @@
 # Deployment
 
-The project is prepared for a controlled Render staging deployment through
-[render.yaml](./render.yaml). No Render service, DNS, production credential, or
-staging environment has been configured by this repository change.
+The repository defines a production Blueprint in [render.yaml](./render.yaml)
+and a separate staging Blueprint in [render.staging.yaml](./render.staging.yaml).
+The public Render endpoint responds, but account-side service settings,
+environment variables, Secret Files, and the deployed commit were not
+available for verification in the 2026-12-06 audit. No deployment or external
+configuration change was made during that audit.
+
+Production uses `main`; staging must use
+`work/website-readiness-staging`. The staging branch correction is local and
+uncommitted until explicitly published. Staging must use isolated database,
+Redis, and SMTP credentials, never production credentials.
 
 ## Local checks
 
@@ -34,10 +42,11 @@ establish that a service is live.
   `NOTIFICATION_WORKER_NON_DELIVERY=false`; worker startup fails closed when
   its stage is missing or unrecognized and validates the production database
   fingerprint before delivery.
-- Both connection strings must target the Cyvora Supabase PostgreSQL project.
-  Use the dedicated `cyvora_app_login` identity for `DATABASE_URL` and the
-  separate `cyvora_worker_login` identity for `DATABASE_WORKER_URL`; never use
-  the NOLOGIN shell roles, `postgres`, `service_role`, or another privileged
+- Production connection strings use the Cyvora production Supabase project;
+  staging must use an isolated staging Supabase project. Use the dedicated
+  `cyvora_app_login` identity for `DATABASE_URL` and the separate
+  `cyvora_worker_login` identity for `DATABASE_WORKER_URL`; never use the
+  NOLOGIN shell roles, `postgres`, `service_role`, or another privileged
   Supabase identity.
 - Upload the Supabase root CA as a Render Secret File to both services and set
   `DATABASE_SSL_CA_CERT_PATH` to its absolute runtime path. Both PostgreSQL

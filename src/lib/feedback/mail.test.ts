@@ -37,6 +37,81 @@ afterEach(() => {
 });
 
 describe("sendFeedbackEmail", () => {
+  it("blocks direct transport calls with missing deployment markers", async () => {
+    vi.stubEnv("DEPLOYMENT_ENV", "");
+    vi.stubEnv("NODE_ENV", "production");
+    vi.stubEnv("NOTIFICATION_WORKER_STAGE", "");
+    vi.stubEnv("NOTIFICATION_WORKER_NON_DELIVERY", "");
+
+    await expect(sendFeedbackEmail({
+      category: "suggestion",
+      subject: "Small idea",
+      description: "This is a valid feedback description.",
+    }, feedbackConfig, "CVR-MISSING")).rejects.toThrow("unavailable");
+    expect(createTransport).not.toHaveBeenCalled();
+  });
+
+  it("allows a direct transport call with explicit production delivery settings", async () => {
+    vi.stubEnv("NODE_ENV", "production");
+    vi.stubEnv("DEPLOYMENT_ENV", "production");
+    vi.stubEnv("NOTIFICATION_WORKER_STAGE", "production");
+    vi.stubEnv("NOTIFICATION_WORKER_NON_DELIVERY", "false");
+    vi.stubEnv("NOTIFICATION_WORKER_ALLOW_STAGING_DELIVERY", "false");
+    sendMail.mockResolvedValue({ accepted: ["support@example.test"], rejected: [] });
+
+    await sendFeedbackEmail({
+      category: "suggestion",
+      subject: "Small idea",
+      description: "This is a valid feedback description.",
+    }, feedbackConfig, "CVR-PRODUCTION");
+
+    expect(createTransport).toHaveBeenCalledOnce();
+    expect(sendMail).toHaveBeenCalledOnce();
+  });
+
+  it("blocks production delivery when NODE_ENV contradicts deployment identity", async () => {
+    vi.stubEnv("NODE_ENV", "development");
+    vi.stubEnv("DEPLOYMENT_ENV", "production");
+    vi.stubEnv("NOTIFICATION_WORKER_STAGE", "production");
+    vi.stubEnv("NOTIFICATION_WORKER_NON_DELIVERY", "false");
+    vi.stubEnv("NOTIFICATION_WORKER_ALLOW_STAGING_DELIVERY", "false");
+
+    await expect(sendFeedbackEmail({
+      category: "suggestion",
+      subject: "Small idea",
+      description: "This is a valid feedback description.",
+    }, feedbackConfig, "CVR-CONTRADICTORY")).rejects.toThrow("unavailable");
+    expect(createTransport).not.toHaveBeenCalled();
+  });
+
+  it("blocks direct transport calls in staging and creates no transporter", async () => {
+    vi.stubEnv("DEPLOYMENT_ENV", "staging");
+    vi.stubEnv("NOTIFICATION_WORKER_STAGE", "staging");
+    vi.stubEnv("NOTIFICATION_WORKER_NON_DELIVERY", "true");
+    vi.stubEnv("NOTIFICATION_WORKER_ALLOW_STAGING_DELIVERY", "false");
+
+    await expect(sendFeedbackEmail({
+      category: "suggestion",
+      subject: "Small idea",
+      description: "This is a valid feedback description.",
+    }, feedbackConfig, "CVR-DIRECT")).rejects.toThrow("unavailable");
+    expect(createTransport).not.toHaveBeenCalled();
+  });
+
+  it("blocks direct transport calls when staging delivery override is enabled", async () => {
+    vi.stubEnv("DEPLOYMENT_ENV", "staging");
+    vi.stubEnv("NOTIFICATION_WORKER_STAGE", "staging");
+    vi.stubEnv("NOTIFICATION_WORKER_NON_DELIVERY", "true");
+    vi.stubEnv("NOTIFICATION_WORKER_ALLOW_STAGING_DELIVERY", "true");
+
+    await expect(sendFeedbackEmail({
+      category: "suggestion",
+      subject: "Small idea",
+      description: "This is a valid feedback description.",
+    }, feedbackConfig, "CVR-DIRECT")).rejects.toThrow("unavailable");
+    expect(createTransport).not.toHaveBeenCalled();
+  });
+
   it("routes security reports to the distinct configured mailbox", async () => {
     sendMail.mockResolvedValue({ accepted: ["security@example.test"], rejected: [] });
 
@@ -149,6 +224,65 @@ describe("sendFeedbackEmail", () => {
 });
 
 describe("getFeedbackMailConfig", () => {
+  it("allows explicit production delivery only with a consistent production policy", () => {
+    vi.stubEnv("NODE_ENV", "production");
+    vi.stubEnv("DEPLOYMENT_ENV", "production");
+    vi.stubEnv("NOTIFICATION_WORKER_STAGE", "production");
+    vi.stubEnv("NOTIFICATION_WORKER_NON_DELIVERY", "false");
+    vi.stubEnv("NOTIFICATION_WORKER_ALLOW_STAGING_DELIVERY", "false");
+    vi.stubEnv("SMTP_HOST", "smtp.example.test");
+    vi.stubEnv("SMTP_PORT", "587");
+    vi.stubEnv("SMTP_SECURE", "false");
+    vi.stubEnv("SMTP_USER", "sender");
+    vi.stubEnv("SMTP_PASSWORD", "secret");
+    vi.stubEnv("FEEDBACK_FROM_EMAIL", "feedback@example.test");
+    vi.stubEnv("FEEDBACK_TO_EMAIL", "support@example.test");
+    vi.stubEnv("SECURITY_REPORT_TO_EMAIL", "security@example.test");
+
+    expect(getFeedbackMailConfig("feedback").state).toBe("configured");
+
+    vi.stubEnv("NOTIFICATION_WORKER_NON_DELIVERY", "true");
+    expect(getFeedbackMailConfig("feedback").state).toBe("missing");
+  });
+
+  it("fails closed when deployment or stage markers are missing or contradictory", () => {
+    vi.stubEnv("DEPLOYMENT_ENV", "production");
+    vi.stubEnv("NOTIFICATION_WORKER_STAGE", "");
+    vi.stubEnv("NOTIFICATION_WORKER_NON_DELIVERY", "false");
+    vi.stubEnv("NOTIFICATION_WORKER_ALLOW_STAGING_DELIVERY", "false");
+    vi.stubEnv("SMTP_HOST", "smtp.example.test");
+    vi.stubEnv("SMTP_PORT", "587");
+    vi.stubEnv("SMTP_SECURE", "false");
+    vi.stubEnv("SMTP_USER", "sender");
+    vi.stubEnv("SMTP_PASSWORD", "secret");
+    vi.stubEnv("FEEDBACK_FROM_EMAIL", "feedback@example.test");
+    vi.stubEnv("FEEDBACK_TO_EMAIL", "support@example.test");
+    vi.stubEnv("SECURITY_REPORT_TO_EMAIL", "security@example.test");
+    expect(getFeedbackMailConfig("feedback").state).toBe("missing");
+
+    vi.stubEnv("NOTIFICATION_WORKER_STAGE", "production");
+    vi.stubEnv("DEPLOYMENT_ENV", "staging");
+    vi.stubEnv("NOTIFICATION_WORKER_NON_DELIVERY", "false");
+    expect(getFeedbackMailConfig("feedback").state).toBe("missing");
+  });
+
+  it("fails closed for staging non-delivery even if SMTP values remain in the process", () => {
+    vi.stubEnv("NOTIFICATION_WORKER_STAGE", "staging");
+    vi.stubEnv("NOTIFICATION_WORKER_NON_DELIVERY", "true");
+    vi.stubEnv("NOTIFICATION_WORKER_ALLOW_STAGING_DELIVERY", "false");
+    vi.stubEnv("SMTP_HOST", "smtp.example.test");
+    vi.stubEnv("SMTP_PORT", "587");
+    vi.stubEnv("SMTP_SECURE", "false");
+    vi.stubEnv("SMTP_USER", "sender");
+    vi.stubEnv("SMTP_PASSWORD", "secret");
+    vi.stubEnv("FEEDBACK_FROM_EMAIL", "feedback@example.test");
+    vi.stubEnv("FEEDBACK_TO_EMAIL", "support@example.test");
+    vi.stubEnv("SECURITY_REPORT_TO_EMAIL", "security@example.test");
+
+    expect(getFeedbackMailConfig("feedback").state).toBe("missing");
+    expect(getFeedbackMailConfig("security").state).toBe("missing");
+  });
+
   it("requires and selects the mailbox for the requested channel independently", () => {
     vi.stubEnv("SMTP_HOST", "smtp.example.test");
     vi.stubEnv("SMTP_PORT", "587");

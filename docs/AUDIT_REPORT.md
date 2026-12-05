@@ -11,10 +11,10 @@
 - The prior remote migration ledger observation was not refreshed during this
   work.
 
-> Historical snapshot: this report predates the 2026-12-04 remote application
-> of migration 006. Current database, Render-health, and local-validation
-> results are recorded in [FINAL_IMPLEMENTATION_REPORT.md](./FINAL_IMPLEMENTATION_REPORT.md)
-> and [RENDER_DEPLOYMENT.md](./RENDER_DEPLOYMENT.md).
+> Historical snapshot: this report predates the latest published website
+> commit and the 2026-12-06 read-only audit. Use
+> [STAGING_VERIFICATION_REPORT.md](./STAGING_VERIFICATION_REPORT.md) for
+> current branch, database, public-health, and Render verification status.
 
 ## Implemented and locally verified
 

@@ -1,42 +1,38 @@
 # Render Deployment Guide
 
-## Current verification state
+## Current verification state (read-only audit, 2026-12-06)
 
 | Area | State |
 |---|---|
-| Repository implementation | The production Blueprint is `render.yaml`; staging-only definitions are prepared separately in `render.staging.yaml`. Neither staging service has been created. |
-| Render Blueprint import | An earlier import attempt stopped at Render's payment-information gate. No deployment was performed during this reconciliation. |
-| Supabase | Read-only ledger check returned 41 rows versus six local website migrations. Only version `20261203183328` matches exactly; 40 remote versions are absent from this repository's migration filenames, including the duplicate observability row and the role migration recorded as `20261204091134`. Six-role flags, four memberships, function boundaries, and zero direct private-table grants were verified remotely. No migration history was changed. |
-| Live Render health | Latest read-only GET: `/api/health` returned 503 (`unavailable`). It reported worker credentials `configured`, TLS setting `enabled`, database connection `unavailable`, permissions `not_checked`, scheduler `unconfigured`, and heartbeat `unavailable`. This does not reveal the live Cron configuration or prove a scheduled run. |
-| Live feedback form | Read-only `GET /feedback` loads and explicitly warns that email delivery, database storage, or durable rate limiting is not configured. No submission was sent. |
-| Local database authentication | PASS from the local website process: application and worker authenticated as separate expected login roles over verified TLS. This is not evidence that the Render environment can connect. |
-| Render database authentication | Not verified: the public readiness endpoint reports the worker database connection unavailable. No live Render secret values were accessed. |
-| Resend / Upstash | Render health reports SMTP settings configured but does not test authentication or delivery. Redis health is unavailable; live Upstash connectivity is not verified. No explicitly approved test recipient was supplied, so no email was sent. |
-| Staging / deployment | No staging deployment or production deployment was performed. The live Render service is reachable but not ready. |
+| Git branches | Production `render.yaml` targets `main`. The local staging Blueprint now targets `work/website-readiness-staging`; this correction is uncommitted, so the remote staging branch still contains the previous `main` target. Remote `main` is `30754f85`; remote staging is `f689715b`. |
+| Render dashboard | **NOT VERIFIED.** Render CLI and authenticated dashboard/API access were unavailable. Service existence, branch, deployment commit, environment-variable names, Secret Files, Cron schedule, and Cron history cannot be confirmed. |
+| Public website | Homepage, support, feedback, download, FAQ, security, compatibility, releases, legal center, privacy draft, and terms draft returned HTTP 200. No form was submitted. |
+| Public health | `/api/health/live` returned 200 (`alive`); `/api/health` returned 503 (`unavailable`). App and worker DB connections are unavailable; TLS config flags are enabled, but certificate-verified sessions and identities were not verified. |
+| Worker observability | The read-only worker health function returned zero recent records; `website_worker_heartbeat` has zero rows. No heartbeat has been persisted in this database. The reason the Cron has not recorded one cannot be distinguished without Render Cron logs. |
+| Supabase roles and grants | Read-only checks confirmed separate LOGIN identities, NOLOGIN privilege roles, no elevated role flags, and the intended app/worker function boundaries. Direct private-table access is denied. Neither login role had an active session at the query time. |
+| Supabase migration ledger | 41 ledger rows; 45 canonical migration files in the parent repository; six website migrations here. Five canonical migrations are absent by name, and the worker-observability migration name is duplicated. See [DATABASE_MIGRATIONS.md](./DATABASE_MIGRATIONS.md); no migration was run. |
+| Upstash | One active free database was visible in the authorized Upstash account; a separate staging resource and its Render mapping are unverified. Live readiness reported Redis `ready`, while feedback rate-limit configuration was `unavailable`. |
+| SMTP | Production authentication/delivery are not verified. The staging Web Blueprint contains no SMTP variables and code blocks staging email even if residual SMTP values are present. No email was sent. |
+| Deployment activity | No deployment, Render change, database mutation, worker execution, or email delivery occurred in this audit. |
 
-The staging Blueprint is for review only. Its Web Service is `free`, but its
-Cron Job is explicitly `starter` and may incur charges. Do not import or
-provision either service under the current `$0/month` additional-spend limit.
-No isolated staging Supabase database or Upstash database is available, so
-staging must not point at production dependencies.
+The staging Cron plan is `starter` and may incur charges. The staging
+Blueprint is source configuration only; it does not prove that the external
+services or isolated staging dependencies exist.
 
-## 2026-12-04 live remediation baseline
+## Historical Render observation (2026-12-04)
 
-The live service remains reachable at
-`https://cyvora-legal-information.onrender.com`. Read-only checks returned
-HTTP 200 for `/api/health/live` and HTTP 503 for `/api/health`.
+A prior account-side import attempt stopped at a payment-information gate.
+That observation is historical and was not rechecked through Render during
+the current audit. A previous health response also differed from today's
+response. Use the current status table above and verify all account-side state
+in the Render dashboard before provisioning or changing anything.
 
-Latest read-only checks remain HTTP 200 for liveness, HTTP 503 for readiness,
-and HTTP 200 for `/feedback` and `/support`. Readiness currently reports both
-database configurations `invalid` and their TLS flags `enabled`; neither
-connection was checked. Redis is unavailable, SMTP is configured only, the
-scheduler is unconfigured, and the heartbeat is unavailable. These production
-observations do not verify staging readiness.
-
-The source and Blueprint agree on `DATABASE_URL`, `DATABASE_WORKER_URL`,
+The production Blueprint declares `DATABASE_URL`, `DATABASE_WORKER_URL`,
 `DATABASE_SSL`, `DATABASE_WORKER_SSL`, `UPSTASH_REDIS_REST_URL`,
-`UPSTASH_REDIS_REST_TOKEN`, the `SMTP_*` and recipient variables, and
-`NOTIFICATION_WORKER_*` variables.
+`UPSTASH_REDIS_REST_TOKEN`, `SMTP_*` and recipient variables, and
+`NOTIFICATION_WORKER_*` variables. The staging Blueprint uses separate
+`DATABASE_EXPECTED_*` values and contains no SMTP variables. These are source
+definitions, not evidence that live Render services contain approved values.
 
 Both Cron blueprints specify `*/5 * * * *` and run
 `node scripts/retry-notifications.mjs` from the repository root. The
@@ -71,9 +67,8 @@ proof that any external provider is operational.
    the web process can answer requests. `/api/health` is the readiness report
    and returns 503 unless all required dependencies and worker signals are
    ready.
-7. Select Singapore in the Render dashboard if it is available for the chosen
-   service plan. The Blueprint does not pin a region; compare staging latency
-   to Supabase before selecting a production region.
+7. Select Singapore in the Render dashboard if available. The Blueprint does
+   not pin a region; compare staging latency to the isolated staging database.
 
 The Web Service is configured for Render's free plan to avoid an implicit
 paid web tier for staging. Render documents Cron Jobs as billed by active
@@ -81,13 +76,10 @@ runtime with a minimum monthly charge per Cron service. Review the current
 price and approve that charge before importing/provisioning the Cron Job; no
 service has been created here.
 
-The Blueprint fix was pushed in commit `b2160e1dceb71534543f22c4abbef1d91b3b7bef`.
-An account-side import attempt detected the root `render.yaml`, but Render
-stopped at its payment-information gate before the configuration review could
-be completed. No payment method was added, no Blueprint instance was created,
-and no environment variables were saved. Complete validation and deployment
-remain blocked until the account owner adds payment information and supplies
-the missing provider/database values.
+Historical note: a prior import attempt detected the root `render.yaml` and
+stopped at a payment-information gate before configuration review. Current
+account billing, Blueprint, and service state are not verified; do not infer
+that the same gate or service state still applies.
 
 ## Environment variables
 
@@ -142,10 +134,12 @@ this website.
 
 ## Supabase database
 
-Use the existing project `srpbpmbnfqkpaqijycqw`; do not create or substitute a
-database as part of this deployment. Configure separate server-side connection
-strings for the application and worker. Do not use `postgres`,
-`supabase_admin`, or `service_role`.
+For production only, use the existing Cyvora Supabase project. Staging must use
+a separate Supabase project or isolated branch with distinct staging
+credentials; the production project inspected in the 2026-12-06 audit exposed
+only its `main` branch. Do not point staging at production. Configure separate
+server-side connection strings for the application and worker. Do not use
+`postgres`, `supabase_admin`, or `service_role`.
 
 `DATABASE_URL` must use `cyvora_app_login`, which executes the two persistence
 functions and notification status update only. `DATABASE_WORKER_URL` must use
@@ -173,24 +167,24 @@ do not use a developer Downloads path in the Blueprint. The runtime validates
 the certificate before opening either pool and fails closed if it is missing
 or invalid.
 
-The read-only remote ledger has 41 rows; the website repository has six local
-migrations, with only one exact version match. The other 34 remote application
-history rows are not present in this website-only repository, and the website
-rows include a duplicate observability entry plus version mismatches, including
-`20261204091134` for the role migration. The inspected Supabase CLI comparison
-returns a `missing-local` error for this state, and `db push` exits before
-applying local SQL; it does not reapply migrations here. The CLI executable is
-not installed locally, so this conclusion comes from the read-only ledger and
-the inspected CLI implementation, not a local CLI run. CI only performs a
-disposable local PostgreSQL replay. Do not run production `db push`,
-`--include-all`, or `migration repair` from this subrepository. Preserve the
-remote schema and migration ledger; a future CLI workflow needs complete
-history alignment and a staging rehearsal.
+The read-only production ledger has 41 rows; the parent repository has 45
+canonical migration files and this website repository has six website
+migrations. Five canonical migrations are absent by name from the remote
+ledger, the worker-observability name is duplicated, and several website
+version/name values differ. Ledger names do not prove statement equivalence or
+schema presence. The role-reconciliation entry is recorded remotely under
+version `20261204091134`; do not reapply or repair it to align filenames.
+`db push` from this subrepository is blocked by remote versions missing from
+the local directory. CI only replays local migrations against disposable
+PostgreSQL. Do not run production `db push`, `--include-all`, or
+`migration repair`; preserve the remote schema and ledger pending a complete
+review and isolated staging rehearsal.
 
-The forward role migration is already applied remotely. Do not reapply it to
-resolve filename/version differences. The live service still lacks both
-database URL values, so authentication as the dedicated identities has not
-been verified.
+The current public readiness endpoint reports both database connections
+unavailable. The Supabase query tool saw no active sessions for either login
+role, so authentication and certificate-verified sessions from the actual
+website/worker identities are unverified. See
+[DATABASE_MIGRATIONS.md](./DATABASE_MIGRATIONS.md) for the read-only details.
 
 See [DATABASE_MIGRATIONS.md](./DATABASE_MIGRATIONS.md) for the read-only
 ledger reconciliation, verification queries, expected
@@ -198,20 +192,15 @@ role/function/table-permission results, and non-destructive guardrails.
 
 ## SMTP provider and recipients
 
-1. The existing Supabase SMTP provider is Resend. The non-secret host, port,
-   TLS mode, and username are preconfigured in the Blueprint as
-   `smtp.resend.com`, `465`, `true`, and `resend`. These settings are not
-   fetched automatically by the website.
-2. The Blueprint applies those connection values to both the Render Web Service
-   and Cron Job. `SMTP_SECURE=true` uses implicit TLS.
-3. Generate an SMTP credential with the provider and store it as
-   `SMTP_PASSWORD` only in Render's secret environment configuration; the
-   existing Supabase password cannot be retrieved from its hidden field.
-4. Set `FEEDBACK_FROM_EMAIL` to a sender address authorized by Resend.
-5. Set feedback and security recipients to their respective monitored inboxes;
-   Gmail is supported as a recipient.
-6. Use synthetic staging submissions and verify SMTP acceptance separately
-   from inbox delivery.
+The production Blueprint uses Resend with `smtp.resend.com`, port `465`,
+implicit TLS, and username `resend`. Production SMTP credentials and recipients
+must remain in Render's secret configuration and must never be copied to
+staging.
+
+The staging Web Blueprint contains no SMTP variables. The application and
+notification worker reject email in staging through centralized deployment
+policy, even if residual SMTP variables or a staging delivery override are
+present. The staging Cron is non-delivery-only and receives no SMTP variables.
 
 Security notification messages contain only the report reference and a generic
 instruction to review the restricted database record; the report description
@@ -242,16 +231,18 @@ configuration, and both notification recipients. It never falls back to
 
 Use `GET /api/health` for read-only connectivity, session identity, TLS,
 permission, and heartbeat verification. That endpoint does not claim
-notifications, send email, or update heartbeat state. The health function
-currently returns only recently completed runs; an empty result cannot
-distinguish never-started, running, and older/stale workers. Improving that
-distinction requires a reviewed database-function change and is not included
-here because no production grants or migration history may be changed.
+notifications, send email, or update heartbeat state. The health function returns only recently completed runs. The latest
+read-only audit found no row in `website_worker_heartbeat` and zero records
+from the 30-minute health query. This proves no worker heartbeat has been
+persisted in the inspected database; it cannot distinguish an absent Cron
+from a job that failed before its first heartbeat without Render execution
+logs.
 
-Create the Cron Job before setting
-`NOTIFICATION_WORKER_SCHEDULER=true` on the Web Service. Manually run it once
-with synthetic staging data, inspect its outcome and heartbeat, then enable
-the assertion. The flag only records operator configuration; health still
+Create and verify the isolated staging Cron before setting
+`NOTIFICATION_WORKER_SCHEDULER=true` on the staging Web Service. Run it only in
+guarded non-delivery mode after cost approval; this run must not claim or
+process notifications or send email. Inspect its outcome and heartbeat, then
+enable the assertion. The flag only records operator configuration; health still
 reports `schedulerExecution: not_independently_verified`. A heartbeat proves
 that a worker run completed, not that mail reached an inbox.
 
@@ -261,25 +252,26 @@ descriptions, connection strings, or SMTP credentials in alerts.
 
 ## Staging procedure
 
-The operator-only staging setup instructions and exact staged Blueprint are in
+The operator-only staging setup instructions and staging Blueprint are in
 [`STAGING_SETUP_GUIDE.md`](./STAGING_SETUP_GUIDE.md) and
-[`render.staging.yaml`](../render.staging.yaml). Under the current zero-cost
-constraint, do not create or import those services: the Cron Job is a paid
-plan, and no isolated staging database or Redis database exists.
+[`render.staging.yaml`](../render.staging.yaml). The Cron Job uses the
+`starter` plan and may incur charges; do not import or provision it without
+separate cost approval. The existence of isolated staging database, Redis,
+and SMTP resources was not verified in the current audit.
 
 1. Use a staging origin and synthetic-only data.
 2. Configure Supabase app/worker logins without changing migration history.
-3. Confirm the preconfigured Resend host, port, TLS mode, and username on both
-   Render services; add the SMTP secret, authorized sender, and controlled
-   recipients, then authorize any outbound test email.
+3. Do not configure staging SMTP credentials or recipients. The staging Web
+   Blueprint has no SMTP entries, and code blocks all staging email transport.
 4. Configure Upstash and verify rate limiting under concurrent test requests.
 5. Keep proxy trust disabled until the real Render forwarding chain is
    verified; then configure the correct explicit hop count.
 6. Verify `/api/health/live` remains 200 when dependencies are unavailable and
    `/api/health` returns 503 for missing, stale, or failed dependencies.
-7. Verify homepage, legal drafts, download links, feedback and security report
-   persistence, idempotency, privacy, email acceptance, retries, terminal
-   failure handling, and worker heartbeat.
+7. Do not submit feedback or security forms until staging database and
+   delivery isolation are externally verified. Verify the endpoints fail closed
+   and cannot send mail; test persistence only through an approved isolated
+   mechanism.
 8. Test desktop and mobile layouts and confirm logs contain no secrets.
 9. Complete the remaining items in [STAGING_CHECKLIST.md](./STAGING_CHECKLIST.md).
 

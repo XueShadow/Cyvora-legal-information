@@ -68,3 +68,13 @@ export function sameDatabaseLoginIdentity(first, second) {
   const secondRole = databaseRoleName(second);
   return firstRole !== null && firstRole === secondRole;
 }
+
+/** @param {URL} url @param {{ host: string, projectRef: string, port?: number, database?: string }} expected */
+export function matchesDatabaseEndpoint(url, expected) {
+  if (url.hostname.toLowerCase() !== expected.host.toLowerCase()) return false;
+  if (url.port !== String(expected.port ?? 5432)) return false;
+  if (decodeURIComponent(url.pathname.slice(1)) !== (expected.database ?? "postgres")) return false;
+  const username = decodeURIComponent(url.username).toLowerCase();
+  const usernameParts = username.split(".");
+  return usernameParts.length === 2 && usernameParts[1] === expected.projectRef.toLowerCase();
+}

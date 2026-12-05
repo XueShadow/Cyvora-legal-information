@@ -3,6 +3,7 @@ import {
   WORKER_DATABASE_LOGIN_ROLE,
   isExpectedDatabaseLoginRole,
   isPrivilegedDatabaseIdentity,
+  matchesDatabaseEndpoint,
   normalizePostgresUrlForVerifiedTls,
   sameDatabaseLoginIdentity,
 } from "../src/lib/database-identity.mjs";
@@ -12,6 +13,12 @@ import {
   resolveNotificationWorkerMode,
   runNotificationWorker,
 } from "./notification-worker-lifecycle.mjs";
+import {
+  APPROVED_DATABASE_NAME,
+  APPROVED_DATABASE_PORT,
+  PRODUCTION_DATABASE_HOST,
+  PRODUCTION_DATABASE_PROJECT_REF,
+} from "../src/lib/deployment-policy.mjs";
 
 /**
  * @typedef {{
@@ -65,6 +72,22 @@ export function resolveNotificationWorkerConfiguration(environment = process.env
     if (applicationUrl &&
         sameDatabaseLoginIdentity(new URL(applicationUrl).username, parsed.username)) {
       throw new Error("Shared identity");
+    }
+    const staging = mode === "non_delivery";
+    const expectedHost = staging
+      ? environment.NOTIFICATION_WORKER_STAGING_DATABASE_HOST?.trim()
+      : PRODUCTION_DATABASE_HOST;
+    const expectedProjectRef = staging
+      ? environment.NOTIFICATION_WORKER_STAGING_DATABASE_PROJECT_REF?.trim()
+      : PRODUCTION_DATABASE_PROJECT_REF;
+    if (!expectedHost || !expectedProjectRef ||
+        !matchesDatabaseEndpoint(parsed, {
+          host: expectedHost,
+          projectRef: expectedProjectRef,
+          port: APPROVED_DATABASE_PORT,
+          database: APPROVED_DATABASE_NAME,
+        })) {
+      throw new Error("Unexpected endpoint");
     }
   } catch {
     return {

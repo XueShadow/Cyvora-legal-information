@@ -24,9 +24,13 @@ matrix, private-table denials, function boundaries, and rollback cleanup.
 This is local evidence only, not a fresh remote migration-ledger query or
 hosted database verification.
 
-## Current remote migration state (read-only check, 2026-12-04)
+## Remote migration state (read-only check, 2026-12-06)
 
-The remote ledger was queried after applying the reconciliation migration:
+The production ledger was queried read-only. The parent Cyvora repository
+contains 45 canonical SQL migration files, this website repository contains
+six website migration files, and the production ledger contains 41 rows.
+Ledger names and versions do not prove that the remote SQL statements match
+local files.
 
 | Remote version | Recorded name | Local file |
 |---|---|---|
@@ -38,29 +42,33 @@ The remote ledger was queried after applying the reconciliation migration:
 | `20261203202105` | `202612040005_worker_observability` (duplicate name) | Same local migration as above |
 | `20261204091134` | `202612040006_reconcile_database_login_roles` | `202612040006_reconcile_database_login_roles.sql` |
 
-**Exact reconciliation:** the remote row at version `20261204091134` is named
-`202612040006_reconcile_database_login_roles`, and its recorded statements
-match the local `202612040006_reconcile_database_login_roles.sql`. The remote
-version is different from the local filename prefix `202612040006`; this is a
-version-recording mismatch for an already-applied migration, not an unapplied
-schema change.
+The only exact local website filename-prefix/remote-version match is
+`20261203183328`. The other five website migration version prefixes differ
+from their remote ledger versions. The first website migration also has a
+different recorded name (`202612040001_public_website_submissions`) from its
+local filename (`20261203183328_public_website_submissions`). The
+`202612040005_worker_observability` name occurs twice remotely, at
+`20261203201528` and `20261203202105`.
 
-The read-only remote ledger contains 41 rows; this website repository contains
-six local migration files. Only `20261203183328` is an exact local-filename /
-remote-version match. The other 34 remote application migrations have no local
-file in this website repository. Of the seven website-related remote rows, six
-versions do not match a local filename prefix; the duplicate
-`202612040005_worker_observability` row is included in that count. Local
-versions `202612040002` through `202612040006` have no exact remote-version
-match. Thus 40 of 41 remote versions are absent from this repository's local
-migration filenames.
+Five canonical backend migrations are present locally but absent by name from
+the production ledger:
 
-The read-only migration listing and remote ledger inspection establish the
-mapping above; no mutating migration command was run. The remote project has
-41 ledger rows while this website repository contains only its six relevant
-migrations. A Supabase CLI comparison treats the other remote versions as
-`missing-local`; `db push` would stop with `Remote migration versions not found
-in local migrations directory.` before the apply step. This behavior is visible in the CLI's
+- `202612020007_database_security_audit_fixes`
+- `202612020008_write_action_limits`
+- `202612020009_admin_view_mfa_hardening`
+- `202612030001_async_full_scan_jobs`
+- `202612030002_harden_background_job_accounting`
+
+These are ledger differences only. This check did not establish whether those
+schema changes were applied outside the migration runner. The ledger contains
+names and versions, not SQL statements; exact remote/local statement
+equivalence therefore remains unverified. No migration, schema, role, or
+ledger change was made.
+
+The inspected Supabase CLI comparison treats remote versions absent from the
+website-only local migration directory as `missing-local`; `db push` would
+stop with `Remote migration versions not found in local migrations directory`
+before the apply step. This behavior is visible in the CLI's
 [migration comparison](https://github.com/supabase/cli/blob/1f1279f2a855c77a43b1673a371cb5a6f46278be/apps/cli/src/command-internal/migration-pending.ts)
 and
 [db push implementation](https://github.com/supabase/cli/blob/1f1279f2a855c77a43b1673a371cb5a6f46278be/apps/cli/src/command-internal/db-push-core.ts).
@@ -116,9 +124,10 @@ require TLS certificate verification.
 
 ## Current verification and deployment guardrails
 
-The forward migration is applied and the remote role/function/table checks
-below passed. This is not authorization for another production migration or
-for editing the migration ledger.
+The role-reconciliation migration is recorded remotely under version
+`20261204091134`. Read-only role/function/table checks confirmed the current
+role split and grants, but no production migration or ledger change is
+authorized by those checks.
 
 1. Keep both database URLs separate and use only the existing
    `cyvora_app_login` and `cyvora_worker_login` credentials through the

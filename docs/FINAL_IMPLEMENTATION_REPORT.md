@@ -1,5 +1,10 @@
 # Final Implementation Report
 
+> Historical implementation snapshot. Its branch, health, and migration
+> statements predate the 2026-12-06 audit and must not be used as current
+> deployment evidence. See [STAGING_VERIFICATION_REPORT.md](./STAGING_VERIFICATION_REPORT.md)
+> and [RENDER_DEPLOYMENT.md](./RENDER_DEPLOYMENT.md) for the current status.
+
 ## Repository state
 
 - Repository: `XueShadow/Cyvora-legal-information`

@@ -1,3 +1,16 @@
+import {
+  APPROVED_DATABASE_NAME,
+  APPROVED_DATABASE_PORT,
+  PRODUCTION_DATABASE_HOST,
+  PRODUCTION_DATABASE_PROJECT_REF,
+  resolveDeploymentEnvironment,
+} from "../src/lib/deployment-policy.mjs";
+import {
+  WORKER_DATABASE_LOGIN_ROLE,
+  isExpectedDatabaseLoginRole,
+  matchesDatabaseEndpoint,
+} from "../src/lib/database-identity.mjs";
+
 function safeErrorCode(error) {
   const allowed = new Set([
     "ETIMEDOUT",
@@ -20,9 +33,6 @@ function safeErrorCode(error) {
     ? candidate
     : "SMTP_ERROR";
 }
-
-const PRODUCTION_WORKER_DATABASE_HOST = "aws-1-ap-south-1.pooler.supabase.com";
-const PRODUCTION_WORKER_PROJECT_REF = "srpbpmbnfqkpaqijycqw";
 
 export async function runNotificationWorker({
   pool,
@@ -229,6 +239,8 @@ export function installWorkerShutdownHandlers() {
 export function resolveNotificationWorkerMode(environment = process.env) {
   const setting = environment.NOTIFICATION_WORKER_NON_DELIVERY;
   const stage = environment.NOTIFICATION_WORKER_STAGE;
+  const deployment = resolveDeploymentEnvironment(environment);
+  if (deployment.state === "invalid") return null;
   const isStaging = stage === "staging";
   const isProduction = stage === "production";
   if (!isStaging && !isProduction) return null;
@@ -245,28 +257,31 @@ export function resolveNotificationWorkerMode(environment = process.env) {
 
   const expectedHost = isStaging
     ? environment.NOTIFICATION_WORKER_STAGING_DATABASE_HOST?.trim().toLowerCase()
-    : PRODUCTION_WORKER_DATABASE_HOST;
+    : PRODUCTION_DATABASE_HOST;
   const expectedProjectRef = isStaging
     ? environment.NOTIFICATION_WORKER_STAGING_DATABASE_PROJECT_REF?.trim().toLowerCase()
-    : PRODUCTION_WORKER_PROJECT_REF;
+    : PRODUCTION_DATABASE_PROJECT_REF;
   if (isStaging &&
-      (expectedHost === PRODUCTION_WORKER_DATABASE_HOST ||
-        expectedProjectRef === PRODUCTION_WORKER_PROJECT_REF)) {
+      (expectedHost === PRODUCTION_DATABASE_HOST ||
+        expectedProjectRef === PRODUCTION_DATABASE_PROJECT_REF ||
+        environment.DATABASE_EXPECTED_PORT?.trim() &&
+          environment.DATABASE_EXPECTED_PORT.trim() !== String(APPROVED_DATABASE_PORT) ||
+        environment.DATABASE_EXPECTED_DATABASE?.trim() &&
+          environment.DATABASE_EXPECTED_DATABASE.trim() !== APPROVED_DATABASE_NAME)) {
     return null;
   }
   try {
     if (!environment.DATABASE_WORKER_URL || !expectedProjectRef) return null;
     const databaseUrl = new URL(environment.DATABASE_WORKER_URL);
-    const usernameParts = decodeURIComponent(databaseUrl.username).toLowerCase().split(".");
     if (!expectedHost ||
         !["postgres:", "postgresql:"].includes(databaseUrl.protocol) ||
-        databaseUrl.hostname.toLowerCase() !== expectedHost ||
-        (isStaging &&
-          databaseUrl.hostname.toLowerCase() === PRODUCTION_WORKER_DATABASE_HOST) ||
-        usernameParts.length !== 2 ||
-        usernameParts[0] !== "cyvora_worker_login" ||
-        usernameParts[1] !== expectedProjectRef ||
-        (isStaging && usernameParts[1] === PRODUCTION_WORKER_PROJECT_REF)) {
+        !isExpectedDatabaseLoginRole(databaseUrl.username, WORKER_DATABASE_LOGIN_ROLE) ||
+        !matchesDatabaseEndpoint(databaseUrl, {
+          host: expectedHost,
+          projectRef: expectedProjectRef,
+          port: APPROVED_DATABASE_PORT,
+          database: APPROVED_DATABASE_NAME,
+        })) {
       return null;
     }
   } catch {

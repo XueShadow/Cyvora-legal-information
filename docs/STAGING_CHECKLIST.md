@@ -5,22 +5,30 @@ reports as tests.
 
 ## Render and configuration
 
-- [ ] Import `render.yaml` from the `main` branch.
-- [ ] Create one Node Web Service and one separate notification Cron Job.
+- [ ] Confirm the staging Blueprint contains no SMTP variables and
+      `NOTIFICATION_WORKER_ALLOW_STAGING_DELIVERY=false`.
+- [ ] After external staging prerequisites are approved, import
+      `render.staging.yaml` from `work/website-readiness-staging` as a separate
+      staging Blueprint.
+- [ ] Confirm `render.yaml` remains on `main` for production; do not create or
+      change production services as part of staging setup.
+- [ ] Create only the staging Node Web Service and separate non-delivery Cron
+      Job after cost approval.
 - [ ] Confirm Node 22, `npm ci && npm run build`, and `npm start`.
 - [ ] Confirm Render uses `/api/health/live` as its service health check.
 - [ ] Configure the Web Service and Cron Job variables from
       [ENVIRONMENT_VARIABLES.md](./ENVIRONMENT_VARIABLES.md); keep secrets in
       Render secret storage.
 - [ ] Run `npm run check:deployment` and record that it validates formats only.
-- [ ] Before any production migration CLI use, compare the local migration
-      filename versions with the remote ledger. The current website-only
-      repository has six migration files versus 41 remote ledger rows, with
-      only one exact version match; standard `supabase db push` fails on
-      remote versions missing locally before applying SQL. Do not use
-      `db push`, `--include-all`, or migration repair from this repository
-      against production. Preserve the verified schema and ledger pending a
-      complete, reviewed history mapping and staging rehearsal.
+- [ ] Keep production and staging database projects and credentials separate.
+- [ ] Before any migration CLI use, review the current ledger reconciliation:
+      the parent repository has 45 canonical migration files, this website
+      repository has six website migrations, and the production ledger has 41
+      rows. Five canonical migrations are absent by name from the remote
+      ledger, the worker-observability entry is duplicated, and several
+      website version/name values differ. Do not use `db push`,
+      `--include-all`, or migration repair; no schema conclusion follows from
+      ledger names alone.
 - [ ] Keep legal policies in draft until qualified review and approval.
 
 ## Database, email, and rate limiting
@@ -30,17 +38,14 @@ reports as tests.
       `cyvora_app_login` or `cyvora_worker_login` as appropriate and confirm
       the connection uses certificate-verified TLS.
 - [ ] Confirm migration ledger/schema and privileges without modifying history.
-- [ ] Persist one synthetic feedback submission and one synthetic security
-      report; verify they remain private and distinct.
-- [ ] Repeat each submission with the same idempotency key and verify there is
-      no duplicate record.
 - [ ] Verify anonymous access to private tables is denied.
-- [ ] Copy the intended custom SMTP provider's host, port, TLS mode, username,
-      password, and authorized sender to both Render services. Supabase Auth
-      SMTP settings are not automatically available to the website.
-- [ ] Send only authorized synthetic messages to a controlled recipient inbox.
-- [ ] Verify SMTP server acceptance separately from inbox receipt.
-- [ ] Test SMTP authentication failure, timeout, retry, and terminal failure.
+- [ ] Do not configure staging SMTP credentials or recipients. Do not submit
+      feedback/security forms or send email. The current source blocks staging
+      mail transport even if SMTP values are present.
+- [ ] After the current source is deployed to an approved isolated staging
+      service, verify the feedback/security endpoints cannot create a mail
+      transport without SMTP. Test persistence only through a separately
+      approved isolated mechanism.
 - [ ] Configure Upstash, test normal and exhausted rate limits, test concurrent
       submissions, and confirm Redis failure is fail-closed.
 
@@ -52,17 +57,21 @@ reports as tests.
       closed rather than trust client-controlled forwarding headers.
 - [ ] After verification, configure the proven `TRUSTED_PROXY_HOPS` value and
       test spoofed, malformed, missing, and valid chains.
-- [ ] Manually run the separate Cron Job with synthetic pending notifications.
+- [ ] Run only the isolated staging Cron in non-delivery mode after explicit
+      cost approval. Confirm it does not claim or process notification jobs
+      and does not send email; never run it against production.
 - [ ] Verify worker claim/update/heartbeat privileges and app/worker separation.
-- [ ] Verify security email contains no report description.
-- [ ] Verify retries, SMTP failures, missing recipients, and terminal failures
-      are visible without private content or secrets in logs.
+- [ ] Confirm the staging Cron has no SMTP variables and remains
+      non-delivery-only; it must not claim notification jobs.
 - [ ] Only after creating and exercising the Cron Job set
       `NOTIFICATION_WORKER_SCHEDULER=true`.
 - [ ] Confirm `/api/health/live` remains 200 with dependencies unavailable.
-- [ ] Confirm `/api/health` returns 503 for missing database/Redis, missing
-      SMTP configuration, worker permission failure, unconfigured scheduler,
-      stale heartbeat, failed last run, or terminal notification failures.
+- [ ] Confirm `/api/health` returns 503 for missing database/Redis, worker
+      permission failure, unconfigured scheduler, stale heartbeat, failed last
+      run, or terminal notification failures. Missing staging SMTP may also
+      keep readiness at 503 until the staging-specific no-delivery readiness
+      contract is implemented; do not add SMTP credentials or weaken readiness
+      to force HTTP 200.
 - [ ] Confirm readiness is 200 only after every required check is ready.
 
 ## Website and release

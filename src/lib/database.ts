@@ -9,8 +9,16 @@ import {
   isPrivilegedDatabaseIdentity,
   normalizePostgresUrlForVerifiedTls,
   sameDatabaseLoginIdentity,
+  matchesDatabaseEndpoint,
 } from "@/lib/database-identity.mjs";
 import { loadDatabaseTlsOptions } from "@/lib/database-tls.mjs";
+import {
+  APPROVED_DATABASE_NAME,
+  APPROVED_DATABASE_PORT,
+  PRODUCTION_DATABASE_HOST,
+  PRODUCTION_DATABASE_PROJECT_REF,
+  resolveDeploymentEnvironment,
+} from "@/lib/deployment-policy.mjs";
 
 export type DatabaseConfigResult =
   | { state: "configured"; url: string }
@@ -38,6 +46,35 @@ export type WorkerDatabaseHealth = {
 let pool: Pool | null = null;
 let workerPool: Pool | null = null;
 
+function getExpectedDatabaseEndpoint() {
+  const deployment = resolveDeploymentEnvironment(process.env);
+  if (deployment.state === "local") return null;
+  if (deployment.state === "invalid") return { invalid: true };
+  if (deployment.state === "staging") {
+    const host = process.env.DATABASE_EXPECTED_HOST?.trim();
+    const projectRef = process.env.DATABASE_EXPECTED_PROJECT_REF?.trim();
+    const database = process.env.DATABASE_EXPECTED_DATABASE?.trim();
+    const port = Number(process.env.DATABASE_EXPECTED_PORT?.trim());
+    if (!host || !projectRef ||
+        port !== APPROVED_DATABASE_PORT ||
+        database !== APPROVED_DATABASE_NAME ||
+        host.toLowerCase() === PRODUCTION_DATABASE_HOST ||
+        projectRef.toLowerCase() === PRODUCTION_DATABASE_PROJECT_REF) {
+      return { invalid: true };
+    }
+    return { invalid: false, expected: { host, projectRef, port, database } };
+  }
+  return {
+    invalid: false,
+    expected: {
+      host: PRODUCTION_DATABASE_HOST,
+      projectRef: PRODUCTION_DATABASE_PROJECT_REF,
+      port: 5432,
+      database: "postgres",
+    },
+  };
+}
+
 function resolveDatabaseConfig(): DatabaseConnectionConfig {
   const url = process.env.DATABASE_URL?.trim();
   if (!url) return { state: "missing" };
@@ -54,6 +91,11 @@ function resolveDatabaseConfig(): DatabaseConnectionConfig {
     if (isPrivilegedDatabaseIdentity(parsed.username) ||
         !isExpectedDatabaseLoginRole(parsed.username, APP_DATABASE_LOGIN_ROLE) ||
         certificateVerifiedUrl === null) {
+      return { state: "invalid" };
+    }
+    const endpoint = getExpectedDatabaseEndpoint();
+    if (endpoint?.invalid ||
+        (endpoint?.expected && !matchesDatabaseEndpoint(parsed, endpoint.expected))) {
       return { state: "invalid" };
     }
     const tls = loadDatabaseTlsOptions(
@@ -107,6 +149,11 @@ function getWorkerDatabaseConfig(): DatabaseConnectionConfig {
         isPrivilegedDatabaseIdentity(parsed.username) ||
         !isExpectedDatabaseLoginRole(parsed.username, WORKER_DATABASE_LOGIN_ROLE) ||
         certificateVerifiedUrl === null) {
+      return { state: "invalid" };
+    }
+    const endpoint = getExpectedDatabaseEndpoint();
+    if (endpoint?.invalid ||
+        (endpoint?.expected && !matchesDatabaseEndpoint(parsed, endpoint.expected))) {
       return { state: "invalid" };
     }
     const tls = loadDatabaseTlsOptions(

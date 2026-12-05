@@ -3,9 +3,13 @@
 ## Status and cost boundary
 
 Staging is **BLOCKED**. This guide and [`render.staging.yaml`](../render.staging.yaml)
-prepare an operator-run setup only; no service, database branch/project, or
-Redis database has been created. No production service or database setting has
-been changed.
+prepare an operator-run setup only. Current Render service existence and
+environment settings are **not verified** because dashboard access was
+unavailable. The Supabase project inspected for this audit exposes only its
+production `main` branch; a separate staging project was not confirmed. One
+active Upstash database was visible, but its relationship to Render and
+staging was not verified. No production service or database setting was
+changed.
 
 The Render staging Web Service is configured as `free`. The separate Cron Job
 is explicitly `starter`; Render Cron Jobs may incur charges. Therefore this
@@ -13,17 +17,19 @@ setup cannot be provisioned under the current `$0/month` additional-spend
 limit. Do not import the Blueprint or start the Cron Job without a separate
 cost authorization.
 
-The existing Supabase project is production. Do not point staging services at
-its production database. No isolated staging database or Upstash database is
-available under the current no-creation constraint. Staging remains blocked
-until isolated external dependencies are already available or the constraints
-are explicitly changed.
+The inspected Supabase project is production. Do not point staging services
+at its production database. Staging remains blocked until isolated external
+dependencies are verified or provisioned with approval. It is also blocked
+because staging isolation and live database/Redis resources are not yet
+verified. The staging Web Blueprint contains no SMTP variables and application
+mail transport fails closed when staging non-delivery markers are active.
 
 ## Prepared service contract
 
 The staging Blueprint defines:
 
-- Web Service: `cyvora-website-staging`, Node, `free`, branch `main`.
+- Web Service: `cyvora-website-staging`, Node, `free`, branch
+  `work/website-readiness-staging`.
 - Notification Cron Job: `cyvora-notification-worker-staging`, Node,
   `starter`, `*/5 * * * *`, command
   `node scripts/retry-notifications.mjs`.
@@ -59,8 +65,12 @@ Configure these only in an already-approved isolated staging environment:
 
 | Service | Variables |
 |---|---|
-| Web Service | `NEXT_PUBLIC_SITE_URL`, `DATABASE_URL`, `DATABASE_SSL=true`, `DATABASE_SSL_CA_CERT_PATH`, `DATABASE_WORKER_URL`, `DATABASE_WORKER_SSL=true`, `UPSTASH_REDIS_REST_URL`, `UPSTASH_REDIS_REST_TOKEN`, all `SMTP_*`, `FEEDBACK_FROM_EMAIL`, `FEEDBACK_TO_EMAIL`, `SECURITY_REPORT_TO_EMAIL`, `TRUSTED_PROXY=false`, `NOTIFICATION_WORKER_SCHEDULER=false`, `NOTIFICATION_WORKER_HEARTBEAT_MAX_AGE_MINUTES=30` |
+| Web Service | `NEXT_PUBLIC_SITE_URL`, `DATABASE_URL`, `DATABASE_SSL=true`, `DATABASE_SSL_CA_CERT_PATH`, `DATABASE_WORKER_URL`, `DATABASE_WORKER_SSL=true`, `UPSTASH_REDIS_REST_URL`, `UPSTASH_REDIS_REST_TOKEN`, `TRUSTED_PROXY=false`, `NOTIFICATION_WORKER_SCHEDULER=false`, `NOTIFICATION_WORKER_HEARTBEAT_MAX_AGE_MINUTES=30` |
 | Cron Job | `NOTIFICATION_WORKER_NON_DELIVERY=true`, `NOTIFICATION_WORKER_STAGE=staging`, `NOTIFICATION_WORKER_STAGING_DATABASE_HOST`, `NOTIFICATION_WORKER_STAGING_DATABASE_PROJECT_REF`, `DATABASE_WORKER_URL`, `DATABASE_WORKER_SSL=true`, `DATABASE_SSL_CA_CERT_PATH` |
+
+Do not configure `SMTP_*` or feedback/security recipient variables in staging.
+The staging Blueprint contains no SMTP settings, and
+`npm run check:deployment` permits staging non-delivery without SMTP.
 
 Database URLs must authenticate as the distinct `cyvora_app_login` and
 `cyvora_worker_login` roles, respectively, against an isolated staging
@@ -77,11 +87,14 @@ address validation. Do not represent CAPTCHA as configured or verified.
 
 Run the non-delivery Cron verification only after an isolated staging
 database, worker credential, verified CA file, and cost-authorized staging
-Cron service exist. Full website and delivery testing additionally requires
-isolated staging Redis, SMTP credentials, and staging-only recipients.
+Cron service exist. The current source blocks staging mail transport even if
+SMTP variables are present, and the staging Blueprint contains no SMTP
+variables. Do not configure staging SMTP credentials or perform email delivery
+tests.
 
-1. Import `render.staging.yaml` as a separate Blueprint; confirm service names,
-   branch, Cron plan, command, and schedule before creating anything.
+1. Import `render.staging.yaml` only after the isolated staging prerequisites
+   are approved. Confirm service names, branch, Cron plan, command, schedule,
+   `DEPLOYMENT_ENV=staging`, and non-delivery markers before creating anything.
 2. Upload the CA certificate as a Secret File to both staging services at the
    configured path. Set staging-only secrets in the staging services. Never copy production
    connection strings or SMTP/Redis secrets.
@@ -95,13 +108,12 @@ isolated staging Redis, SMTP credentials, and staging-only recipients.
    request. Establish the Render `X-Forwarded-For` chain and set
    `TRUSTED_PROXY=true` plus an evidence-based `TRUSTED_PROXY_HOPS` only after
    that check.
-6. Verify SMTP authentication only when proceeding to delivery testing, then
-   send one controlled message to the explicitly approved staging recipient.
-   Confirm provider acceptance and inbox delivery separately.
-7. Submit synthetic feedback and security reports to staging only. Verify
-   private persistence, duplicate/idempotency behavior, rate limiting, email
-   routing, retry behavior, terminal failure behavior, and safe logs. Never
-   create test records in production.
+6. Do not configure SMTP, submit feedback/security forms, or send email in
+   staging. The centralized policy blocks staging email in the current source.
+7. After the source is deployed to an approved isolated staging service, verify
+   the feedback/security endpoints remain unable to create a mail transport
+   without SMTP. Test persistence only through a separately approved isolated
+   mechanism. Never create test records in production.
 8. Allow one scheduled staging Cron execution in guarded non-delivery mode.
     Verify startup and completion heartbeats, a clean exit, and the health
     response's `lastExecution: non_delivery`. This mode never claims queue
@@ -113,10 +125,9 @@ isolated staging Redis, SMTP credentials, and staging-only recipients.
 10. Confirm the actual Cron schedule in Render and at least one scheduled
    execution. Only then change Web Service `NOTIFICATION_WORKER_SCHEDULER` to
    `true`.
-11. Require `/api/health/live` HTTP 200 and `/api/health` HTTP 200. The
-    readiness report must show verified database TLS and permissions, Redis,
-    feedback rate-limit configuration, SMTP configuration, worker scheduler
-    assertion, successful heartbeat, and zero terminal failures.
+11. Staging intentionally omits SMTP. `/api/health` will remain 503 until all
+staging-specific readiness requirements are independently verified; do not
+configure SMTP or weaken readiness to obtain HTTP 200.
 12. Record sanitized evidence, test counts, service/deployment identifiers,
     and timestamps in [`STAGING_VERIFICATION_REPORT.md`](./STAGING_VERIFICATION_REPORT.md).
 

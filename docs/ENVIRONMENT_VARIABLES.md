@@ -6,21 +6,22 @@ assigns `PORT`; do not set it manually.
 
 | Variable | Required | Web Service | Cron Job | Purpose |
 |---|---|---|---|---|
-| `NODE_ENV` | Platform-managed | Yes | Yes | Runtime mode. |
+| `NODE_ENV` | Yes in deployed environments | Yes | Yes | Must be `production` whenever `DEPLOYMENT_ENV` is `production` or `staging`; local development/tests may use `development` or `test` without deployed markers. |
+| `DEPLOYMENT_ENV` | Yes in deployed environments | Yes | Yes | Explicit `production` or `staging` identity; missing or contradictory values fail closed. |
 | `NEXT_PUBLIC_SITE_URL` | Yes | Yes | No | Canonical HTTPS origin. |
 | `DATABASE_URL` | Yes | Yes | No | PostgreSQL login must be `cyvora_app_login`. |
 | `DATABASE_SSL` | Yes | Yes | No | Require verified PostgreSQL TLS (`true`). |
 | `DATABASE_SSL_CA_CERT_PATH` | Yes | Yes | Yes | Absolute path to the Supabase root CA PEM; on Render use the uploaded Secret File path. |
 | `DATABASE_WORKER_URL` | Yes | Yes | Yes | Separate `cyvora_worker_login`; no application-URL fallback. |
 | `DATABASE_WORKER_SSL` | Yes | Yes | Yes | Require verified worker TLS (`true`). |
-| `SMTP_HOST` | Yes | Yes | Yes | Provider SMTP hostname (copy from the provider's custom SMTP settings). |
-| `SMTP_PORT` | Yes | Yes | Yes | Provider SMTP port, from 1 to 65535. |
-| `SMTP_SECURE` | Yes | Yes | Yes | `true` for implicit TLS; `false` requires STARTTLS. |
-| `SMTP_USER` | Yes | Yes | Yes | Provider SMTP username. |
-| `SMTP_PASSWORD` | Yes, secret | Yes | Yes | Provider SMTP credential; store only in Render secrets. |
-| `FEEDBACK_FROM_EMAIL` | Yes | Yes | Yes | Sender address authorized by the configured SMTP provider. |
-| `FEEDBACK_TO_EMAIL` | Yes | Yes | Yes | Feedback recipient. |
-| `SECURITY_REPORT_TO_EMAIL` | Yes | Yes | Yes | Restricted security-report recipient. |
+| `SMTP_HOST` | Production only | Yes | Yes | Provider SMTP hostname (copy from the provider's custom SMTP settings). |
+| `SMTP_PORT` | Production only | Yes | Yes | Provider SMTP port, from 1 to 65535. |
+| `SMTP_SECURE` | Production only | Yes | Yes | `true` for implicit TLS; `false` requires STARTTLS. |
+| `SMTP_USER` | Production only | Yes | Yes | Provider SMTP username. |
+| `SMTP_PASSWORD` | Production only, secret | Yes | Yes | Provider SMTP credential; store only in Render secrets. |
+| `FEEDBACK_FROM_EMAIL` | Production only | Yes | Yes | Sender address authorized by the configured SMTP provider. |
+| `FEEDBACK_TO_EMAIL` | Production only | Yes | Yes | Feedback recipient. |
+| `SECURITY_REPORT_TO_EMAIL` | Production only | Yes | Yes | Restricted security-report recipient. |
 | `UPSTASH_REDIS_REST_URL` | Yes | Yes | No | Upstash HTTPS REST endpoint. |
 | `UPSTASH_REDIS_REST_TOKEN` | Yes, secret | Yes | No | Upstash token. |
 | `TRUSTED_PROXY` | Yes | Yes | No | Whether a verified trusted proxy chain is used. |
@@ -29,6 +30,11 @@ assigns `PORT`; do not set it manually.
 | `NOTIFICATION_WORKER_HEARTBEAT_MAX_AGE_MINUTES` | Yes | Yes | No | Freshness window for worker health. |
 | `NOTIFICATION_WORKER_NON_DELIVERY` | Yes | No | Yes | Production must set `false`; staging sets `true` to record heartbeats without claiming or sending notifications. |
 | `NOTIFICATION_WORKER_STAGE` | Yes | No | Yes | Must explicitly match the deployment stage (`production` or `staging`); missing or unknown stages fail closed. |
+| `NOTIFICATION_WORKER_ALLOW_STAGING_DELIVERY` | Yes | Yes | Yes | Must be `false`; `true` never authorizes staging email or delivery. |
+| `DATABASE_EXPECTED_HOST` | Staging only | Yes | No | Exact isolated staging PostgreSQL pooler hostname. |
+| `DATABASE_EXPECTED_PROJECT_REF` | Staging only | Yes | No | Exact isolated staging project-ref suffix. |
+| `DATABASE_EXPECTED_PORT` | Staging only | Yes | No | Must be `5432`. |
+| `DATABASE_EXPECTED_DATABASE` | Staging only | Yes | No | Must be `postgres`. |
 | `NOTIFICATION_WORKER_STAGING_DATABASE_HOST` | Staging only | No | Yes | Must exactly match the hostname in `DATABASE_WORKER_URL` before non-delivery mode can start. |
 | `NOTIFICATION_WORKER_STAGING_DATABASE_PROJECT_REF` | Staging only | No | Yes | Must match the project-ref suffix in the worker pooler username and must not match the production project. |
 | `GITHUB_REPOSITORY` | Optional | Yes | No | Release lookup repository; defaults to `XueShadow/Cyvora`. |
@@ -43,6 +49,16 @@ assigns `PORT`; do not set it manually.
 `NODE_ENV` is set by the hosting platform; `.env.example` leaves it blank for
 local development. All private credentials must remain server-side and must
 not use a `NEXT_PUBLIC_` name. `.env.example` contains no live values.
+
+Production services use `main`; staging services use
+`work/website-readiness-staging`. Staging must use isolated database and
+Upstash resources and must not be configured with SMTP credentials or
+recipients. The staging Cron blueprint receives only `DATABASE_WORKER_URL`,
+is explicitly non-delivery, and must not receive SMTP credentials. The
+staging Web blueprint contains no SMTP variables and its deployment checker
+allows staged non-delivery to omit SMTP. Blueprint
+`sync: false` entries require operator configuration and do not prove that the
+values are isolated or present in Render.
 
 For local development, create `.env.local` in the website project root from
 `.env.example` and add the two distinct database URLs, `DATABASE_SSL=true`,

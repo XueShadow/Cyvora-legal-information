@@ -3,6 +3,7 @@ import { z } from "zod";
 import type { FeedbackSubmission } from "@/lib/feedback/schema";
 import type { FeedbackChannel } from "@/lib/feedback/rate-limit";
 import { readSmtpConfiguration } from "./smtp-config.mjs";
+import { resolveEmailDeliveryPolicy } from "@/lib/deployment-policy.mjs";
 
 const emailSchema = z.email();
 
@@ -28,6 +29,10 @@ function parseEmail(value: string | undefined): string | null {
 }
 
 export function getFeedbackMailConfig(channel: FeedbackChannel = "feedback"): MailConfigResult {
+  const deliveryPolicy = resolveEmailDeliveryPolicy(process.env);
+  if (deliveryPolicy.state === "blocked") {
+    return { state: "missing" };
+  }
   const smtp = readSmtpConfiguration(process.env);
   if (smtp.invalid.length) return { state: "invalid" };
   if (smtp.missing.length) return { state: "missing" };
@@ -71,6 +76,9 @@ export async function sendFeedbackEmail(
   config: FeedbackMailConfig,
   reference: string,
 ): Promise<void> {
+  if (resolveEmailDeliveryPolicy(process.env).state === "blocked") {
+    throw new Error("Email delivery is unavailable in this environment.");
+  }
   const transporter = nodemailer.createTransport({
     host: config.host,
     port: config.port,

@@ -1,4 +1,22 @@
 import { describe, expect, it, vi } from "vitest";
+
+vi.mock("../src/lib/database-tls.mjs", () => ({
+  loadDatabaseTlsOptions: vi.fn((
+    certificatePath: string | undefined,
+    hostname: string,
+    allowSystemCaFallback = false,
+  ) => {
+    if (!certificatePath && !allowSystemCaFallback) return { state: "missing" };
+    return {
+      state: "configured",
+      options: {
+        rejectUnauthorized: true,
+        servername: hostname,
+      },
+    };
+  }),
+}));
+
 import {
   resolveNotificationWorkerConfiguration,
   startNotificationWorker,
@@ -13,15 +31,17 @@ function databaseUrl(username: string, host: string, password = "fixture") {
 
 function stagingEnvironment(overrides: Record<string, string> = {}) {
   return {
-    NODE_ENV: "test" as const,
+    NODE_ENV: "production" as const,
+    DEPLOYMENT_ENV: "staging",
     DATABASE_WORKER_URL: databaseUrl(
       "cyvora_worker_login.stagingref",
       "stage-db.example.test",
     ),
     DATABASE_WORKER_SSL: "true",
-    DATABASE_SSL_CA_CERT_PATH: "",
+    DATABASE_SSL_CA_CERT_PATH: "/etc/secrets/staging-ca.crt",
     NOTIFICATION_WORKER_STAGE: "staging",
     NOTIFICATION_WORKER_NON_DELIVERY: "true",
+    NOTIFICATION_WORKER_ALLOW_STAGING_DELIVERY: "false",
     NOTIFICATION_WORKER_STAGING_DATABASE_HOST: "stage-db.example.test",
     NOTIFICATION_WORKER_STAGING_DATABASE_PROJECT_REF: "stagingref",
     ...overrides,
@@ -30,7 +50,8 @@ function stagingEnvironment(overrides: Record<string, string> = {}) {
 
 function productionEnvironment(overrides: Record<string, string> = {}) {
   return {
-    NODE_ENV: "test" as const,
+    NODE_ENV: "production" as const,
+    DEPLOYMENT_ENV: "production",
     DATABASE_WORKER_URL: databaseUrl(
       "cyvora_worker_login.srpbpmbnfqkpaqijycqw",
       "aws-1-ap-south-1.pooler.supabase.com",
@@ -39,6 +60,7 @@ function productionEnvironment(overrides: Record<string, string> = {}) {
     DATABASE_SSL_CA_CERT_PATH: "",
     NOTIFICATION_WORKER_STAGE: "production",
     NOTIFICATION_WORKER_NON_DELIVERY: "false",
+    NOTIFICATION_WORKER_ALLOW_STAGING_DELIVERY: "false",
     SMTP_HOST: "smtp.example.test",
     SMTP_PORT: "465",
     SMTP_SECURE: "true",
@@ -102,9 +124,7 @@ describe("notification worker startup configuration", () => {
   });
 
   it("requires a CA certificate path in production", () => {
-    const result = resolveNotificationWorkerConfiguration(productionEnvironment({
-      NODE_ENV: "production",
-    }));
+    const result = resolveNotificationWorkerConfiguration(productionEnvironment());
 
     expect(result.configuration).toBeNull();
     expect(result.errors).toEqual([
@@ -127,7 +147,9 @@ describe("notification worker startup configuration", () => {
   });
 
   it("accepts explicit production settings with strict TLS and a dedicated worker identity", () => {
-    const result = resolveNotificationWorkerConfiguration(productionEnvironment());
+    const result = resolveNotificationWorkerConfiguration(productionEnvironment({
+      DATABASE_SSL_CA_CERT_PATH: "/etc/secrets/prod-ca.crt",
+    }));
 
     expect(result.errors).toEqual([]);
     expect(result.configuration?.mode).toBe("delivery");
@@ -137,8 +159,20 @@ describe("notification worker startup configuration", () => {
     expect(result.configuration?.smtpConfiguration?.user).toBe("smtp-user");
   });
 
+  it("rejects contradictory NODE_ENV before constructing worker configuration", () => {
+    const result = resolveNotificationWorkerConfiguration(productionEnvironment({
+      NODE_ENV: "development",
+    }));
+
+    expect(result.configuration).toBeNull();
+    expect(result.errors).toEqual([
+      "Notification worker mode configuration is invalid.",
+    ]);
+  });
+
   it("rejects malformed SMTP settings without returning credential values", () => {
     const result = resolveNotificationWorkerConfiguration(productionEnvironment({
+      DATABASE_SSL_CA_CERT_PATH: "/etc/secrets/prod-ca.crt",
       SMTP_HOST: "smtp.example.test/path",
       SMTP_PASSWORD: "private-fixture",
     }));
@@ -146,6 +180,38 @@ describe("notification worker startup configuration", () => {
     expect(result.configuration).toBeNull();
     expect(result.errors.join(" ")).toContain("SMTP configuration is invalid");
     expect(result.errors.join(" ")).not.toContain("private-fixture");
+  });
+
+  it("rejects wrong worker ports, databases, project references, and cross-environment endpoints", () => {
+    const wrongPort = new URL(stagingEnvironment().DATABASE_WORKER_URL);
+    wrongPort.port = "5433";
+    expect(resolveNotificationWorkerConfiguration(stagingEnvironment({
+      DATABASE_WORKER_URL: wrongPort.toString(),
+    })).configuration).toBeNull();
+
+    const wrongDatabase = new URL(stagingEnvironment().DATABASE_WORKER_URL);
+    wrongDatabase.pathname = "/wrong_database";
+    expect(resolveNotificationWorkerConfiguration(stagingEnvironment({
+      DATABASE_WORKER_URL: wrongDatabase.toString(),
+    })).configuration).toBeNull();
+
+    expect(resolveNotificationWorkerConfiguration(stagingEnvironment({
+      DATABASE_WORKER_URL: databaseUrl(
+        "cyvora_worker_login.srpbpmbnfqkpaqijycqw",
+        "aws-1-ap-south-1.pooler.supabase.com",
+      ),
+    })).configuration).toBeNull();
+
+    expect(resolveNotificationWorkerConfiguration(productionEnvironment({
+      DATABASE_WORKER_URL: databaseUrl(
+        "cyvora_worker_login.stagingref",
+        "stage-db.example.test",
+      ),
+      DEPLOYMENT_ENV: "staging",
+      NOTIFICATION_WORKER_STAGE: "staging",
+      NOTIFICATION_WORKER_NON_DELIVERY: "true",
+      NOTIFICATION_WORKER_ALLOW_STAGING_DELIVERY: "false",
+    })).configuration).toBeNull();
   });
 
   it("keeps staging non-delivery independent of SMTP configuration", () => {

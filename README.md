@@ -31,6 +31,9 @@ verification.
 The worker also requires an explicit deployment stage. Production delivery is
 restricted to the production worker database fingerprint, while staging is
 non-delivery-only and requires an explicit staging fingerprint.
+`DEPLOYMENT_ENV` must agree with `NOTIFICATION_WORKER_STAGE`. Missing
+or contradictory deployed markers fail closed. Staging never authorizes email
+transport, even if residual SMTP variables or a delivery override are present.
 
 Use the read-only `/api/health` endpoint to check the application and worker
 database identity, TLS session, permissions, and recent worker heartbeat. It
@@ -64,7 +67,9 @@ local run without them is expected to report missing configuration.
   stable release APK asset.
 - `GITHUB_API_TOKEN` is optional and server-only. GitHub API errors, rate
   limits, invalid responses, and missing stable APKs remain unavailable states.
-- The feedback endpoint requires SMTP and Upstash Redis configuration. It
+- The production feedback endpoint requires SMTP and Upstash Redis configuration.
+  Staging feedback/security email is blocked by centralized deployment policy
+  and the staging Blueprint contains no SMTP variables. The endpoint
   persists submissions in the Cyvora Supabase PostgreSQL database before
   acknowledging success, accepts
   no attachments, routes security reports through a separate endpoint/table/
@@ -76,8 +81,10 @@ local run without them is expected to report missing configuration.
 - All legal policy routes are drafts. Do not configure Android sign-up using
   these drafts. Obtain qualified review and approve policy versions before
   publication or signup activation.
-- No production domain, public release signature, or hosting environment has
-  been configured by this project.
+- The public Render endpoint responds, but the Render service configuration
+  and deployed commit have not been verified through the dashboard. The public
+  GitHub Releases API returned no releases in the 2026-12-06 audit, so no APK
+  signature or checksum is available to verify.
 
 The database schema is maintained in the Cyvora backend repository's
 [`supabase/migrations`](https://github.com/XueShadow/Cyvora/tree/main/supabase/migrations).
