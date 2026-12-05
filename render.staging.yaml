@@ -15,6 +15,8 @@ services:
         sync: false
       - key: DATABASE_SSL
         value: "true"
+      - key: DATABASE_SSL_CA_CERT_PATH
+        value: /etc/secrets/prod-ca-2021.crt
       - key: DATABASE_WORKER_URL
         sync: false
       - key: DATABASE_WORKER_SSL
@@ -62,23 +64,17 @@ services:
     schedule: "*/5 * * * *"
     startCommand: node scripts/retry-notifications.mjs
     envVars:
+      - key: NOTIFICATION_WORKER_NON_DELIVERY
+        value: "true"
+      - key: NOTIFICATION_WORKER_STAGE
+        value: staging
+      - key: NOTIFICATION_WORKER_STAGING_DATABASE_HOST
+        sync: false
+      - key: NOTIFICATION_WORKER_STAGING_DATABASE_PROJECT_REF
+        sync: false
       - key: DATABASE_WORKER_URL
         sync: false
       - key: DATABASE_WORKER_SSL
         value: "true"
-      - key: SMTP_HOST
-        value: smtp.resend.com
-      - key: SMTP_PORT
-        value: "465"
-      - key: SMTP_SECURE
-        value: "true"
-      - key: SMTP_USER
-        value: resend
-      - key: SMTP_PASSWORD
-        sync: false
-      - key: FEEDBACK_FROM_EMAIL
-        sync: false
-      - key: FEEDBACK_TO_EMAIL
-        sync: false
-      - key: SECURITY_REPORT_TO_EMAIL
-        sync: false
+      - key: DATABASE_SSL_CA_CERT_PATH
+        value: /etc/secrets/prod-ca-2021.crt

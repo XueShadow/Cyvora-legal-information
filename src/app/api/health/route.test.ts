@@ -28,6 +28,7 @@ const readyDatabase = {
 };
 const readyWorkerDatabase = {
   credentials: "configured",
+  identity: "verified",
   tls: "enabled",
   connection: "ready",
   permissions: "ready",
@@ -65,6 +66,7 @@ beforeEach(() => {
   isFeedbackRateLimitConfigured.mockReturnValue(false);
   checkNotificationWorkerHealth.mockResolvedValue({
     credentials: "missing",
+    identity: "not_checked",
     tls: "disabled",
     connection: "not_checked",
     permissions: "not_checked",
@@ -149,6 +151,7 @@ describe("GET /api/health readiness", () => {
     configureReadyDependencies();
     checkNotificationWorkerHealth.mockResolvedValue({
       credentials: "missing",
+      identity: "not_checked",
       tls: "disabled",
       connection: "not_checked",
       permissions: "not_checked",
@@ -212,6 +215,21 @@ describe("GET /api/health readiness", () => {
     });
   });
 
+  it("does not report staging non-delivery verification as a healthy worker run", async () => {
+    configureReadyDependencies();
+    checkWorkerObservability.mockResolvedValue({
+      ...freshWorker,
+      lastExecution: "non_delivery",
+    });
+
+    const response = await GET();
+
+    expect(response.status).toBe(503);
+    expect(await response.json()).toMatchObject({
+      checks: { notificationWorker: { heartbeat: "ready", lastExecution: "non_delivery" } },
+    });
+  });
+
   it("reports terminal notification failures without exposing error details", async () => {
     configureReadyDependencies();
     checkWorkerObservability.mockResolvedValue({
@@ -245,6 +263,7 @@ describe("GET /api/health readiness", () => {
         feedbackRateLimit: "configured",
         notificationWorker: {
           credentials: "configured",
+          identity: "verified",
           databaseConnection: "ready",
           permissions: "ready",
           scheduler: "operator_configured",
@@ -253,6 +272,30 @@ describe("GET /api/health readiness", () => {
           terminalFailures: 0,
         },
       },
+    });
+  });
+
+  it("does not report worker readiness without verified identity and TLS", async () => {
+    configureReadyDependencies();
+    checkNotificationWorkerHealth.mockResolvedValue({
+      ...readyWorkerDatabase,
+      identity: "failed",
+    });
+
+    const identityResponse = await GET();
+    expect(identityResponse.status).toBe(503);
+    expect(await identityResponse.json()).toMatchObject({
+      checks: { notificationWorker: { identity: "failed" } },
+    });
+
+    checkNotificationWorkerHealth.mockResolvedValue({
+      ...readyWorkerDatabase,
+      tls: "not_checked",
+    });
+    const tlsResponse = await GET();
+    expect(tlsResponse.status).toBe(503);
+    expect(await tlsResponse.json()).toMatchObject({
+      checks: { notificationWorker: { tls: "not_checked" } },
     });
   });
 

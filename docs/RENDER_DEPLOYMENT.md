@@ -7,9 +7,10 @@
 | Repository implementation | The production Blueprint is `render.yaml`; staging-only definitions are prepared separately in `render.staging.yaml`. Neither staging service has been created. |
 | Render Blueprint import | An earlier import attempt stopped at Render's payment-information gate. No deployment was performed during this reconciliation. |
 | Supabase | Read-only ledger check returned 41 rows versus six local website migrations. Only version `20261203183328` matches exactly; 40 remote versions are absent from this repository's migration filenames, including the duplicate observability row and the role migration recorded as `20261204091134`. Six-role flags, four memberships, function boundaries, and zero direct private-table grants were verified remotely. No migration history was changed. |
-| Live Render health | Latest read-only check: `/api/health/live` returned 200; `/api/health` returned 503 (`unavailable`). It reported both database configurations `invalid`, TLS flags `enabled` but connections `not_checked`, Redis `unavailable`, SMTP settings `configured` (not authenticated or delivered), worker scheduler `unconfigured`, and heartbeat `unavailable`. |
+| Live Render health | Latest read-only GET: `/api/health` returned 503 (`unavailable`). It reported worker credentials `configured`, TLS setting `enabled`, database connection `unavailable`, permissions `not_checked`, scheduler `unconfigured`, and heartbeat `unavailable`. This does not reveal the live Cron configuration or prove a scheduled run. |
 | Live feedback form | Read-only `GET /feedback` loads and explicitly warns that email delivery, database storage, or durable rate limiting is not configured. No submission was sent. |
-| Database authentication | Not verified from Render: current live health reports both database configurations `invalid`, with connections `not_checked`. Remote role flags allow LOGIN, but credentials were not inspected or tested. No database URL was present in the local environment. |
+| Local database authentication | PASS from the local website process: application and worker authenticated as separate expected login roles over verified TLS. This is not evidence that the Render environment can connect. |
+| Render database authentication | Not verified: the public readiness endpoint reports the worker database connection unavailable. No live Render secret values were accessed. |
 | Resend / Upstash | Render health reports SMTP settings configured but does not test authentication or delivery. Redis health is unavailable; live Upstash connectivity is not verified. No explicitly approved test recipient was supplied, so no email was sent. |
 | Staging / deployment | No staging deployment or production deployment was performed. The live Render service is reachable but not ready. |
 
@@ -36,6 +37,16 @@ The source and Blueprint agree on `DATABASE_URL`, `DATABASE_WORKER_URL`,
 `DATABASE_SSL`, `DATABASE_WORKER_SSL`, `UPSTASH_REDIS_REST_URL`,
 `UPSTASH_REDIS_REST_TOKEN`, the `SMTP_*` and recipient variables, and
 `NOTIFICATION_WORKER_*` variables.
+
+Both Cron blueprints specify `*/5 * * * *` and run
+`node scripts/retry-notifications.mjs` from the repository root. The
+production Cron requires the dedicated worker URL, worker TLS flag, CA path,
+SMTP connection settings, sender, and recipients. The staging Cron is
+non-delivery-only and receives no SMTP credentials. The blueprints are source
+configuration only; they do not prove those values or the Cron service exist
+in Render. The latest live health response reports the scheduler unconfigured
+and worker connection unavailable, so confirm the actual Cron service and its
+environment in Render before any controlled staging execution.
 
 The staging configuration starts with `TRUSTED_PROXY=false` and
 `NOTIFICATION_WORKER_SCHEDULER=false`. Readiness now checks both live Redis
@@ -90,6 +101,7 @@ Blueprint uses `sync: false` for operator-supplied values.
 | `NEXT_PUBLIC_SITE_URL` | Yes | Yes | No | Canonical HTTPS website origin. |
 | `DATABASE_URL` | Yes | Yes | No | Dedicated `cyvora_app_login` PostgreSQL identity. |
 | `DATABASE_SSL` | Yes | Yes (`true`) | No | Require certificate-verified PostgreSQL TLS. |
+| `DATABASE_SSL_CA_CERT_PATH` | Yes | Yes | Yes | Path to the uploaded Supabase root CA Secret File. |
 | `DATABASE_WORKER_URL` | Yes | Yes | Yes | Separate `cyvora_worker_login` notification-worker identity. |
 | `DATABASE_WORKER_SSL` | Yes | Yes (`true`) | Yes (`true`) | Require certificate-verified worker PostgreSQL TLS. |
 | `SMTP_HOST` | Yes | Yes | Yes | SMTP host from the configured provider. |
@@ -106,6 +118,8 @@ Blueprint uses `sync: false` for operator-supplied values.
 | `TRUSTED_PROXY_HOPS` | Conditional | Yes | No | Required when proxy trust is enabled; set only from verified forwarding-chain evidence. |
 | `NOTIFICATION_WORKER_SCHEDULER` | Yes | Yes | No | Keep `false` initially. Set `true` only after the staging Cron Job is scheduled and independently exercised. |
 | `NOTIFICATION_WORKER_HEARTBEAT_MAX_AGE_MINUTES` | Yes | Yes | No | Maximum age for a successful worker heartbeat; use 30 unless operations require another value. |
+| `NOTIFICATION_WORKER_STAGE` | Yes | No | Yes | Explicitly set `production` on the production Cron Job; the worker refuses to start with a missing or unknown stage. |
+| `NOTIFICATION_WORKER_NON_DELIVERY` | Yes | No | Yes | Set `false` on the production Cron Job. The production database host and project reference are validated by the worker. |
 | `GITHUB_REPOSITORY` | Optional | Yes | No | Release lookup repository; defaults to `XueShadow/Cyvora`. |
 | `GITHUB_API_TOKEN` | Optional, secret | Yes | No | Optional server-only GitHub API token. |
 | `NEXT_PUBLIC_PRIVACY_CONTACT_EMAIL` | Optional | Yes | No | Public privacy contact; provide only an actively monitored address. |
@@ -149,6 +163,15 @@ verify certificates with `rejectUnauthorized: true`. `sslmode=require` and
 `sslmode=verify-full` are accepted in a supplied URI but removed before pool
 creation so URI options cannot replace the verified TLS settings. Insecure or
 unsupported TLS URI options are rejected.
+
+Upload the Supabase root CA PEM as a Render **Secret File** to both the Web
+Service and Cron Job. The Blueprint expects the runtime path
+`/etc/secrets/prod-ca-2021.crt` through `DATABASE_SSL_CA_CERT_PATH`; upload the
+file separately to each service unless both inherit it from an explicitly
+shared configuration supported by Render. Keep the certificate out of Git and
+do not use a developer Downloads path in the Blueprint. The runtime validates
+the certificate before opening either pool and fails closed if it is missing
+or invalid.
 
 The read-only remote ledger has 41 rows; the website repository has six local
 migrations, with only one exact version match. The other 34 remote application
@@ -216,6 +239,14 @@ The separate Cron Job in `render.yaml` runs
 batch of 25. It must receive `DATABASE_WORKER_URL`, worker TLS, SMTP sender
 configuration, and both notification recipients. It never falls back to
 `DATABASE_URL`.
+
+Use `GET /api/health` for read-only connectivity, session identity, TLS,
+permission, and heartbeat verification. That endpoint does not claim
+notifications, send email, or update heartbeat state. The health function
+currently returns only recently completed runs; an empty result cannot
+distinguish never-started, running, and older/stale workers. Improving that
+distinction requires a reviewed database-function change and is not included
+here because no production grants or migration history may be changed.
 
 Create the Cron Job before setting
 `NOTIFICATION_WORKER_SCHEDULER=true` on the Web Service. Manually run it once

@@ -18,6 +18,27 @@ Open `http://127.0.0.1:3000`. Keep `NEXT_PUBLIC_SITE_URL` blank for local
 development; the site then emits `noindex` metadata, disallows crawling, and
 returns an empty sitemap.
 
+Next.js loads `.env.local` from the website project root for local startup.
+The standalone notification worker loads that same file through Next's
+environment loader before validating its configuration. It requires
+`DATABASE_WORKER_URL` and never falls back to `DATABASE_URL`. Set the two URLs
+to their separate login identities and keep both TLS flags enabled with a valid
+local Supabase CA path. The file is git-ignored and must not be committed.
+Database credentials must remain server-side and must not use a `NEXT_PUBLIC_`
+name. The notification retry command processes queued notifications and sends
+email; do not use it as a health check or run it against production for local
+verification.
+The worker also requires an explicit deployment stage. Production delivery is
+restricted to the production worker database fingerprint, while staging is
+non-delivery-only and requires an explicit staging fingerprint.
+
+Use the read-only `/api/health` endpoint to check the application and worker
+database identity, TLS session, permissions, and recent worker heartbeat. It
+does not claim notifications, send email, or write a heartbeat. An empty
+heartbeat result is reported as stale/unknown; the current database health
+function does not expose enough information to distinguish a worker that has
+never started from one that is currently running or has an older completion.
+
 ## Quality checks
 
 ```powershell

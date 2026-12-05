@@ -171,4 +171,21 @@ describe("getFeedbackMailConfig", () => {
       config: { to: "security@example.test", channel: "security" },
     });
   });
+
+  it("rejects malformed SMTP settings and recipients without sending mail", () => {
+    vi.stubEnv("SMTP_HOST", "smtp.example.test/path");
+    vi.stubEnv("SMTP_PORT", "587");
+    vi.stubEnv("SMTP_SECURE", "false");
+    vi.stubEnv("SMTP_USER", "sender");
+    vi.stubEnv("SMTP_PASSWORD", "secret");
+    vi.stubEnv("FEEDBACK_FROM_EMAIL", "feedback@example.test");
+    vi.stubEnv("FEEDBACK_TO_EMAIL", "support@example.test");
+    vi.stubEnv("SECURITY_REPORT_TO_EMAIL", "security@example.test");
+
+    expect(getFeedbackMailConfig("feedback").state).toBe("invalid");
+
+    vi.stubEnv("SMTP_HOST", "smtp.example.test");
+    vi.stubEnv("FEEDBACK_TO_EMAIL", "not-an-email");
+    expect(getFeedbackMailConfig("feedback").state).toBe("invalid");
+  });
 });

@@ -1,4 +1,5 @@
 import { readSmtpConfiguration } from "./smtp-config.mjs";
+import { loadLocalEnvironment } from "./load-local-environment.mjs";
 import {
   APP_DATABASE_LOGIN_ROLE,
   WORKER_DATABASE_LOGIN_ROLE,
@@ -8,6 +9,7 @@ import {
   sameDatabaseLoginIdentity,
 } from "../src/lib/database-identity.mjs";
 
+loadLocalEnvironment();
 const missing = [];
 const invalid = [];
 
@@ -19,6 +21,10 @@ function read(name) {
 
 function looksLikePlaceholder(value) {
   return /YOUR_|CHANGE_ME|PLACEHOLDER|<[^>]+>/i.test(value);
+}
+
+function isAbsoluteFilePath(value) {
+  return value.startsWith("/") || /^[A-Za-z]:[\\/]/.test(value);
 }
 
 function isEmail(value) {
@@ -34,6 +40,15 @@ function parseDatabaseUrl(name, value, expectedRole) {
       invalid.push(`${name} must be a PostgreSQL URL with a host, database, and dedicated credentials.`);
       return null;
     }
+    let username;
+    let password;
+    try {
+      username = decodeURIComponent(url.username);
+      password = decodeURIComponent(url.password);
+    } catch {
+      invalid.push(`${name} contains malformed URL-encoded credentials.`);
+      return url;
+    }
     if (isPrivilegedDatabaseIdentity(url.username)) {
       invalid.push(`${name} must not use a privileged database identity.`);
     } else if (!isExpectedDatabaseLoginRole(url.username, expectedRole)) {
@@ -42,7 +57,7 @@ function parseDatabaseUrl(name, value, expectedRole) {
     if (normalizePostgresUrlForVerifiedTls(value) === null) {
       invalid.push(`${name} must not use insecure or unsupported PostgreSQL TLS URL options.`);
     }
-    if (looksLikePlaceholder(url.username) || looksLikePlaceholder(url.password)) {
+    if (looksLikePlaceholder(username) || looksLikePlaceholder(password)) {
       invalid.push(`${name} still contains placeholder credentials.`);
     }
     return url;
@@ -88,6 +103,11 @@ const workerUrl = parseDatabaseUrl(
 );
 requireTrue("DATABASE_SSL");
 requireTrue("DATABASE_WORKER_SSL");
+const databaseCaPath = read("DATABASE_SSL_CA_CERT_PATH");
+if (databaseCaPath &&
+    (!isAbsoluteFilePath(databaseCaPath) || looksLikePlaceholder(databaseCaPath))) {
+  invalid.push("DATABASE_SSL_CA_CERT_PATH must be an absolute path to the Supabase CA certificate.");
+}
 if (appUrl && workerUrl &&
     sameDatabaseLoginIdentity(appUrl.username, workerUrl.username)) {
   invalid.push("DATABASE_URL and DATABASE_WORKER_URL must use separate login identities.");

@@ -1,5 +1,6 @@
 import { Pool, type PoolClient } from "pg";
 import { randomUUID } from "node:crypto";
+import type { ConnectionOptions } from "node:tls";
 import type { FeedbackSubmission } from "@/lib/feedback/schema";
 import {
   APP_DATABASE_LOGIN_ROLE,
@@ -9,9 +10,14 @@ import {
   normalizePostgresUrlForVerifiedTls,
   sameDatabaseLoginIdentity,
 } from "@/lib/database-identity.mjs";
+import { loadDatabaseTlsOptions } from "@/lib/database-tls.mjs";
 
 export type DatabaseConfigResult =
   | { state: "configured"; url: string }
+  | { state: "missing" | "invalid" };
+
+type DatabaseConnectionConfig =
+  | { state: "configured"; url: string; sslOptions: ConnectionOptions }
   | { state: "missing" | "invalid" };
 
 export type ApplicationDatabaseHealth = {
@@ -23,7 +29,8 @@ export type ApplicationDatabaseHealth = {
 
 export type WorkerDatabaseHealth = {
   credentials: "configured" | "missing" | "invalid";
-  tls: "enabled" | "disabled";
+  identity: "verified" | "failed" | "not_checked";
+  tls: "enabled" | "disabled" | "not_checked";
   connection: "ready" | "unavailable" | "not_checked";
   permissions: "ready" | "failed" | "unavailable" | "not_checked";
 };
@@ -31,9 +38,10 @@ export type WorkerDatabaseHealth = {
 let pool: Pool | null = null;
 let workerPool: Pool | null = null;
 
-export function getDatabaseConfig(): DatabaseConfigResult {
+function resolveDatabaseConfig(): DatabaseConnectionConfig {
   const url = process.env.DATABASE_URL?.trim();
   if (!url) return { state: "missing" };
+  if (process.env.DATABASE_SSL !== "true") return { state: "invalid" };
   try {
     const parsed = new URL(url);
     const certificateVerifiedUrl = normalizePostgresUrlForVerifiedTls(url);
@@ -45,35 +53,49 @@ export function getDatabaseConfig(): DatabaseConfigResult {
     }
     if (isPrivilegedDatabaseIdentity(parsed.username) ||
         !isExpectedDatabaseLoginRole(parsed.username, APP_DATABASE_LOGIN_ROLE) ||
-        ((parsed.searchParams.has("sslmode") || parsed.searchParams.has("ssl")) &&
-          process.env.DATABASE_SSL !== "true") ||
         certificateVerifiedUrl === null) {
       return { state: "invalid" };
     }
-    return { state: "configured", url: certificateVerifiedUrl };
+    const tls = loadDatabaseTlsOptions(
+      process.env.DATABASE_SSL_CA_CERT_PATH,
+      parsed.hostname,
+      process.env.NODE_ENV === "development" || process.env.NODE_ENV === "test",
+    );
+    if (tls.state !== "configured") return { state: "invalid" };
+    return {
+      state: "configured",
+      url: certificateVerifiedUrl,
+      sslOptions: tls.options,
+    };
   } catch {
     return { state: "invalid" };
   }
 }
 
+export function getDatabaseConfig(): DatabaseConfigResult {
+  const config = resolveDatabaseConfig();
+  return config.state === "configured"
+    ? { state: "configured", url: config.url }
+    : config;
+}
+
 export function getDatabasePool(): Pool | null {
-  const config = getDatabaseConfig();
+  const config = resolveDatabaseConfig();
   if (config.state !== "configured") return null;
-  if (process.env.NODE_ENV === "production" && process.env.DATABASE_SSL !== "true") return null;
   if (!pool) {
     pool = new Pool({
       connectionString: config.url,
       connectionTimeoutMillis: 5_000,
       idleTimeoutMillis: 30_000,
       max: 10,
-      ssl: process.env.DATABASE_SSL === "true" ? { rejectUnauthorized: true } : undefined,
+      ssl: config.sslOptions,
       statement_timeout: 5_000,
     });
   }
   return pool;
 }
 
-function getWorkerDatabaseConfig(): DatabaseConfigResult {
+function getWorkerDatabaseConfig(): DatabaseConnectionConfig {
   const url = process.env.DATABASE_WORKER_URL?.trim();
   if (!url) return { state: "missing" };
   if (process.env.DATABASE_WORKER_SSL !== "true") return { state: "invalid" };
@@ -87,21 +109,31 @@ function getWorkerDatabaseConfig(): DatabaseConfigResult {
         certificateVerifiedUrl === null) {
       return { state: "invalid" };
     }
-    const appConfig = getDatabaseConfig();
+    const tls = loadDatabaseTlsOptions(
+      process.env.DATABASE_SSL_CA_CERT_PATH,
+      parsed.hostname,
+      process.env.NODE_ENV === "development" || process.env.NODE_ENV === "test",
+    );
+    if (tls.state !== "configured") return { state: "invalid" };
+    const appConfig = resolveDatabaseConfig();
     if (
       appConfig.state === "configured" &&
       sameDatabaseLoginIdentity(new URL(appConfig.url).username, parsed.username)
     ) {
       return { state: "invalid" };
     }
-    return { state: "configured", url: certificateVerifiedUrl };
+    return {
+      state: "configured",
+      url: certificateVerifiedUrl,
+      sslOptions: tls.options,
+    };
   } catch {
     return { state: "invalid" };
   }
 }
 
 function getWorkerDatabasePool(
-  config: DatabaseConfigResult = getWorkerDatabaseConfig(),
+  config: DatabaseConnectionConfig = getWorkerDatabaseConfig(),
 ): Pool | null {
   if (config.state !== "configured") return null;
   if (!workerPool) {
@@ -110,7 +142,7 @@ function getWorkerDatabasePool(
       connectionTimeoutMillis: 5_000,
       idleTimeoutMillis: 30_000,
       max: 2,
-      ssl: { rejectUnauthorized: true },
+      ssl: config.sslOptions,
       statement_timeout: 5_000,
     });
   }
@@ -119,18 +151,11 @@ function getWorkerDatabasePool(
 
 export async function checkNotificationWorkerHealth(): Promise<WorkerDatabaseHealth> {
   const config = getWorkerDatabaseConfig();
-  const tls = process.env.DATABASE_WORKER_SSL === "true" ? "enabled" : "disabled";
-  if (config.state === "missing") {
+  const tls = process.env.DATABASE_WORKER_SSL === "true" ? "not_checked" : "disabled";
+  if (config.state !== "configured") {
     return {
-      credentials: "missing",
-      tls,
-      connection: "not_checked",
-      permissions: "not_checked",
-    };
-  }
-  if (config.state === "invalid") {
-    return {
-      credentials: "invalid",
+      credentials: config.state,
+      identity: "not_checked",
       tls,
       connection: "not_checked",
       permissions: "not_checked",
@@ -141,18 +166,55 @@ export async function checkNotificationWorkerHealth(): Promise<WorkerDatabaseHea
   if (!database) {
     return {
       credentials: "configured",
-      tls: "enabled",
+      identity: "not_checked",
+      tls,
       connection: "unavailable",
       permissions: "not_checked",
     };
   }
 
+  let connectionIdentity: WorkerDatabaseHealth["identity"] = "not_checked";
   try {
-    await database.query("SELECT 1");
+    const parsedUrl = new URL(config.url);
+    const expectedDatabase = decodeURIComponent(parsedUrl.pathname.slice(1));
+    const result = await database.query(
+      `SELECT current_user AS login_name,
+              current_database() AS database_name,
+              ssl, version, cipher
+       FROM pg_stat_ssl
+       WHERE pid = pg_backend_pid()`
+    );
+    const row = result.rows[0];
+    if (!row) {
+      return {
+        credentials: "configured",
+        identity: "failed",
+        tls: "not_checked",
+        connection: "unavailable",
+        permissions: "not_checked",
+      };
+    }
+    connectionIdentity = row.login_name === WORKER_DATABASE_LOGIN_ROLE &&
+      row.database_name === expectedDatabase
+      ? "verified"
+      : "failed";
+    const tlsVerified = row.ssl === true &&
+      typeof row.version === "string" &&
+      typeof row.cipher === "string";
+    if (connectionIdentity !== "verified" || !tlsVerified) {
+      return {
+        credentials: "configured",
+        identity: connectionIdentity,
+        tls: row.ssl === false ? "disabled" : "not_checked",
+        connection: "ready",
+        permissions: "not_checked",
+      };
+    }
   } catch {
     return {
       credentials: "configured",
-      tls: "enabled",
+      identity: "not_checked",
+      tls: "not_checked",
       connection: "unavailable",
       permissions: "not_checked",
     };
@@ -211,6 +273,7 @@ export async function checkNotificationWorkerHealth(): Promise<WorkerDatabaseHea
     if (!row) {
       return {
         credentials: "configured",
+        identity: connectionIdentity,
         tls: "enabled",
         connection: "ready",
         permissions: "unavailable",
@@ -218,6 +281,7 @@ export async function checkNotificationWorkerHealth(): Promise<WorkerDatabaseHea
     }
     return {
       credentials: "configured",
+      identity: connectionIdentity,
       tls: "enabled",
       connection: "ready",
       permissions: row.can_claim && row.can_update && row.can_heartbeat &&
@@ -230,6 +294,7 @@ export async function checkNotificationWorkerHealth(): Promise<WorkerDatabaseHea
   } catch {
     return {
       credentials: "configured",
+      identity: connectionIdentity,
       tls: "enabled",
       connection: "ready",
       permissions: "unavailable",
@@ -363,7 +428,7 @@ export async function checkDatabaseHealth(): Promise<ApplicationDatabaseHealth> 
 export type WorkerObservability =
   | {
       state: "ready";
-      lastExecution: "succeeded" | "failed";
+      lastExecution: "succeeded" | "failed" | "non_delivery";
       lastCompletedAt: string;
       terminalFailures: number;
     }
@@ -412,7 +477,11 @@ export async function checkWorkerObservability(): Promise<WorkerObservability> {
     }
     return {
       state: "ready",
-      lastExecution: row.last_error_code ? "failed" : "succeeded",
+      lastExecution: row.last_error_code === "NON_DELIVERY"
+        ? "non_delivery"
+        : row.last_error_code
+          ? "failed"
+          : "succeeded",
       lastCompletedAt: new Date(row.last_completed_at).toISOString(),
       terminalFailures: Number(row.terminal_failures || 0),
     };
@@ -509,7 +578,7 @@ export async function updateSubmissionNotification(
   errorCode?: string,
 ): Promise<void> {
   const database = getDatabasePool();
-  if (!database) return;
+  if (!database) throw new Error("Database configuration is unavailable.");
   await database.query(
     `SELECT public.cyvora_update_notification($1,$2,$3)`,
     [reference, status, errorCode || null],
